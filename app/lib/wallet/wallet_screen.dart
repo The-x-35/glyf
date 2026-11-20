@@ -61,7 +61,7 @@ class _WalletScreenState extends State<WalletScreen> {
   String? _copied;
   Timer? _copiedTimer;
 
-  /// A Mobile Wallet Adapter wallet lives on this phone (Seed Vault on a
+  /// A Mobile Wallet Adapter wallet lives on this phone (the Seeker's own wallet on a
   /// Seeker): connect and sign here, with no Phantom round trip.
   bool _mwaHere = false;
 

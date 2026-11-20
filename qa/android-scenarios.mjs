@@ -344,10 +344,10 @@ const scenarios = [
     return { pass: r.t.includes("= 870"), note: `'${r.t}'${second(r)}` };
   } },
   { id: "S88", title: "Asked for your address, it is one tap away", run: async () => {
-    // The vault keeps whatever it already holds; seedvault only adds an
+    // The vault keeps whatever it already holds; fillvault only adds an
     // address and a wallet address where there are none, so the check is that the
     // chip puts a saved value after the words, not which value.
-    tool("seedvault");
+    tool("fillvault");
     await fresh();
     await type("sure my address is ");
     const chip = await waitFor(byId("strip:smart"), 3000);
@@ -356,7 +356,7 @@ const scenarios = [
     return { pass: /^sure my address is \S/i.test(r.t) && /\d/.test(r.t), note: `'${r.t}'${second(r)}` };
   } },
   { id: "S89", title: "Asked for your wallet address, it is one tap away", run: async () => {
-    tool("seedvault");
+    tool("fillvault");
     await fresh();
     await type("my wallet address is ");
     const chip = await waitFor(byId("strip:smart"), 3000);

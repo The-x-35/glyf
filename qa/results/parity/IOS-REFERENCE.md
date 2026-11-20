@@ -49,7 +49,7 @@ Everything below was in place for both looks. The simulator was restored afterwa
 | note | | Gift ideas: headphones, a plant, the blue mug |
 
 - **iOS route:** the details and shorthand went in through the keyboard's DEBUG vault tools (`adddetail`, `snippet` in `debug-vault.json`), and the notes as `notes.json`, newest first.
-- **Android:** use its `seedvault`/`snippet` debug tools, or type them in the app.
+- **Android:** use its `fillvault`/`snippet` debug tools, or type them in the app.
 - **After the clipboard shot:** the clipboard capture's **Save to vault** adds a third note ("Alex Rivera, 123 Market St, …"), but only after the vault shots.
 
 **Clipboard history** (`clipboard.json`, newest first):

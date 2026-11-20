@@ -9,7 +9,7 @@ import 'base58.dart';
 import 'phantom.dart' show SecretStore;
 
 /// Mobile Wallet Adapter: the wallet standard Android and the Seeker speak.
-/// The wallet app (Seed Vault on a Seeker, Phantom elsewhere) connects back
+/// The wallet app (the Seeker's own wallet, Phantom elsewhere) connects back
 /// to a local association server and signs there, in one round trip, with
 /// no deeplink reply to wait for. Glyf never touches a key.
 ///

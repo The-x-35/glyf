@@ -30,7 +30,7 @@ class WalletLink {
 
   final String address;
 
-  /// Signing happens on this phone over Mobile Wallet Adapter (Seed Vault
+  /// Signing happens on this phone over Mobile Wallet Adapter (the Seeker's own wallet
   /// on a Seeker, or any MWA wallet), not by a Phantom deeplink round trip.
   final bool viaMwa;
 }
@@ -105,7 +105,7 @@ abstract final class WalletFlow {
   /// The connected wallet, or null.
   static final link = ValueNotifier<WalletLink?>(null);
 
-  /// A Mobile Wallet Adapter wallet is on this phone (Seed Vault on a
+  /// A Mobile Wallet Adapter wallet is on this phone (the Seeker's own wallet on a
   /// Seeker), so [connect] signs there rather than through Phantom.
   static final mwaHere = ValueNotifier<bool>(false);
 

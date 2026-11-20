@@ -225,7 +225,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                     com.arpit.glyf.store.Bridge.write(this@GlyfIME, SettingsStore.FILE, s.toString())
                     settings = s
                 }
-                "seedvault" -> {
+                "fillvault" -> {
                     // The scenarios ask for an address and a wallet address:
                     // add whichever the vault doesn't have, and touch nothing else.
                     val kinds = Smart.fields(VaultStore.load(this@GlyfIME)).map { it.kind }.toSet()

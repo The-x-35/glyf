@@ -114,7 +114,7 @@
             <data android:scheme="metamask"/>
         </intent>
         <!-- Mobile Wallet Adapter: without this, package visibility on
-             Android 11+ hides Seed Vault and other MWA wallets. -->
+             Android 11+ hides the phone's MWA wallets. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="solana-wallet"/>
