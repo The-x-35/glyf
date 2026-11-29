@@ -27,6 +27,7 @@ import { authRoutes } from "./routes/auth.js";
 import { meRoutes } from "./routes/me.js";
 import { billingRoutes } from "./routes/billing.js";
 import { codeRoutes } from "./routes/codes.js";
+import { questRoutes } from "./routes/quests.js";
 import { cryptoPayRoutes } from "./routes/cryptopay.js";
 import { reportRoutes } from "./routes/report.js";
 import { evmRoutes } from "./routes/evm.js";
@@ -119,6 +120,7 @@ export function buildApp(kv: KV = defaultKV()) {
   meRoutes(app, { kv });
   billingRoutes(app);
   codeRoutes(app);
+  questRoutes(app);
   cryptoPayRoutes(app);
   reportRoutes(app);
   evmRoutes(app);

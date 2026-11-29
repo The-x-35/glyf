@@ -31,6 +31,17 @@ const RpcSchema = z.object({
  *  (2026-10-28: "use this for now to take fees"). Public, not a secret. */
 export const DEFAULT_FEE_WALLET = "4j8FqYuNix7RfFgKmiRZnCE1acNnTarqm1SbZYdQZmFA";
 
+/** The fee vault and rate every Glyf private payment carries (see
+ *  GET /wallet/fees); also how the MagicBlock quest knows a payment went
+ *  through Glyf (routes/quests.ts). No wallet, no fee. */
+export function privateFee(env: NodeJS.ProcessEnv = process.env): { wallet: string | null; bps: number } {
+  const raw = (env.GLYF_FEE_WALLET || env.GLYF_TREASURY || DEFAULT_FEE_WALLET).trim();
+  const wallet = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw) ? raw : null;
+  const parsed = Number.parseInt(env.GLYF_PRIVATE_FEE_BPS ?? "10", 10);
+  const bps = Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 10;
+  return { wallet, bps: wallet ? bps : 0 };
+}
+
 export interface WalletDeps {
   /** SOLANA_RPC_URL (with the provider's key) unless a test passes one. */
   rpcUrl?: string;
@@ -48,11 +59,8 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps = {}): void 
    *  how MagicBlock counts Glyf's usage (Arpit, 2026-10-28). No wallet set,
    *  no fee. */
   app.get("/wallet/fees", async () => {
-    const raw = (process.env.GLYF_FEE_WALLET || process.env.GLYF_TREASURY || DEFAULT_FEE_WALLET).trim();
-    const wallet = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw) ? raw : null;
-    const parsed = Number.parseInt(process.env.GLYF_PRIVATE_FEE_BPS ?? "10", 10);
-    const bps = Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 10;
-    return { ok: true, privateFeeBps: wallet ? bps : 0, feeWallet: wallet };
+    const { wallet, bps } = privateFee();
+    return { ok: true, privateFeeBps: bps, feeWallet: wallet };
   });
 
   app.post("/wallet/rpc", async (req, reply) => {

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/bridge.dart';
 import '../core/flavor.dart';
+import '../core/glyf_api.dart';
 import '../core/telemetry.dart';
 import 'base58.dart';
 import 'mwa.dart';
@@ -441,6 +442,15 @@ abstract final class WalletFlow {
           signature: signature,
           kind: pending.kind,
         ));
+        if (pending.kind == PayKind.private && await claimQuest(signature)) {
+          yield await _told(PayOutcome(
+            state: PayState.done,
+            title: 'Sent privately',
+            detail: '${pending.summary} · 1 month of Max added',
+            signature: signature,
+            kind: pending.kind,
+          ));
+        }
       }
     } catch (e) {
       // No answer to the send itself (a timeout, a gateway's error page): it
@@ -508,6 +518,24 @@ abstract final class WalletFlow {
 
   /// How it went, written where the keyboard reads (shared settings): back
   /// in the chat, the keyboard says it once and clears it.
+  /// The MagicBlock quest's month of Max: the server checks [signature] on
+  /// Solana, asked again while it confirms. Never in the way of the payment:
+  /// anything that goes wrong is just no reward.
+  static Future<bool> claimQuest(String signature,
+      {Future<bool?> Function(String)? claim, Duration wait = const Duration(seconds: 4), int tries = 6}) async {
+    final ask = claim ?? GlyfApi.claimMagicBlockQuest;
+    for (var i = 0; i < tries; i++) {
+      try {
+        final got = await ask(signature);
+        if (got != null) return got;
+      } catch (_) {
+        return false;
+      }
+      if (i < tries - 1) await Future<void>.delayed(wait);
+    }
+    return false;
+  }
+
   static Future<PayOutcome> _told(PayOutcome o) async {
     // Not confirmed: the keyboard's line carries the link to check it by.
     final detail = [

@@ -337,6 +337,21 @@ abstract final class GlyfApi {
     );
   }
 
+  /// The MagicBlock quest (server routes/quests.ts): [signature] is a private
+  /// payment that just landed. True once the server added the month of Max;
+  /// false when it doesn't count (done before, under $1, quest off, signed
+  /// out); null while Solana hasn't confirmed it.
+  static Future<bool?> claimMagicBlockQuest(String signature) async {
+    try {
+      final res = await _postJson('/quests/magicblock/claim', {'signature': signature},
+          timeout: const Duration(seconds: 20));
+      if (res['pending'] == true) return null;
+      return res['ok'] == true;
+    } on GlyfApiException {
+      return false;
+    }
+  }
+
   // ---- §6.16 meter -------------------------------------------------------
 
   static Future<int?> meterRemaining() async => (await meterStatus())?.remaining;
