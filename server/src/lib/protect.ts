@@ -44,7 +44,7 @@ export const OPEN_PATHS: readonly (string | RegExp)[] = [
   "/billing/apple/notifications",
   // MagicQuests asks whether a wallet finished Glyf's quest (routes/quests.ts);
   // the answer is public on Solana anyway.
-  /^\/quests\/magicblock\/done\/[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+  /^\/quests\/magicblock\/done\/[^/?]{1,64}$/,
 ];
 
 export function isOpen(path: string): boolean {

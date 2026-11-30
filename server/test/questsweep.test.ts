@@ -201,7 +201,8 @@ describe("the MagicBlock quest on the server alone", () => {
 describe("routes", () => {
   it("GET /quests/magicblock/done/<wallet> is open and answers true or false", async () => {
     expect(isOpen(`/quests/magicblock/done/${PAYER}`)).toBe(true);
-    expect(isOpen("/quests/magicblock/done/nope")).toBe(false);
+    expect(isOpen("/quests/magicblock/done/nope")).toBe(true); // answered false by the route
+    expect(isOpen("/quests/magicblock/done/a/b")).toBe(false);
     expect(isOpen("/quests/magicblock")).toBe(false);
     const { solana, sweep, at, db } = setup();
     solana.pay(SIG, MON + MIN);
