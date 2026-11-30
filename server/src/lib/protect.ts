@@ -42,6 +42,9 @@ export const OPEN_PATHS: readonly (string | RegExp)[] = [
   "/favicon.ico",
   // Apple's server announces renewals and refunds; its signature is the check.
   "/billing/apple/notifications",
+  // MagicQuests asks whether a wallet finished Glyf's quest (routes/quests.ts);
+  // the answer is public on Solana anyway.
+  /^\/quests\/magicblock\/done\/[1-9A-HJ-NP-Za-km-z]{32,44}$/,
 ];
 
 export function isOpen(path: string): boolean {

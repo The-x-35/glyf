@@ -46,7 +46,14 @@ export interface WalletDeps {
   /** SOLANA_RPC_URL (with the provider's key) unless a test passes one. */
   rpcUrl?: string;
   fetchImpl?: typeof fetch;
+  /** A signed-in account asked for a wallet's balance: the MagicBlock quest
+   *  notes it (lib/questsweep.ts). Never in the way of the answer. */
+  onLook?: (userId: string, wallet: string) => Promise<void>;
 }
+
+const LOOKS = new Set(["getBalance", "getTokenAccountsByOwner"]);
+/** The longest a balance answer waits on the quest's bookkeeping. */
+const LOOK_WAIT_MS = 2500;
 
 export function walletRoutes(app: FastifyInstance, deps: WalletDeps = {}): void {
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -71,6 +78,11 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps = {}): void 
       return reply.code(400).send({ ok: false, error: "Bad request" });
     }
     const { method, params } = parsed.data;
+    const owner = params[0];
+    const look = deps.onLook && req.glyfUser && LOOKS.has(method)
+      && typeof owner === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)
+      ? deps.onLook(req.glyfUser, owner).catch(() => {})
+      : null;
     try {
       const res = await fetchImpl(url, {
         method: "POST",
@@ -86,6 +98,11 @@ export function walletRoutes(app: FastifyInstance, deps: WalletDeps = {}): void 
       }
       // Addresses, amounts and transactions stay out of the log.
       req.log.info({ method }, "wallet_rpc");
+      if (look) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([look, new Promise<void>(r => { timer = setTimeout(r, LOOK_WAIT_MS); })]);
+        clearTimeout(timer);
+      }
       return { ok: true, result: json.result ?? null };
     } catch (err) {
       req.log.warn({ method, err: err instanceof Error ? err.message : String(err) }, "wallet_rpc_failed");

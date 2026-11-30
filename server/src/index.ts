@@ -27,7 +27,7 @@ import { authRoutes } from "./routes/auth.js";
 import { meRoutes } from "./routes/me.js";
 import { billingRoutes } from "./routes/billing.js";
 import { codeRoutes } from "./routes/codes.js";
-import { questRoutes } from "./routes/quests.js";
+import { makeQuestSweep, questRoutes } from "./routes/quests.js";
 import { cryptoPayRoutes } from "./routes/cryptopay.js";
 import { reportRoutes } from "./routes/report.js";
 import { evmRoutes } from "./routes/evm.js";
@@ -112,7 +112,8 @@ export function buildApp(kv: KV = defaultKV()) {
   ratesRoutes(app);
   waitlistRoutes(app, kv);
   actRoutes(app, guard, kv);
-  walletRoutes(app);
+  const questSweep = makeQuestSweep();
+  walletRoutes(app, { onLook: (user, wallet) => questSweep.enabled ? questSweep.looked(user, wallet) : Promise.resolve() });
   suggestRoutes(app, guard);
   translateRoutes(app, guard);
   vocabRoutes(app, guard);
@@ -120,7 +121,7 @@ export function buildApp(kv: KV = defaultKV()) {
   meRoutes(app, { kv });
   billingRoutes(app);
   codeRoutes(app);
-  questRoutes(app);
+  questRoutes(app, { sweep: questSweep });
   cryptoPayRoutes(app);
   reportRoutes(app);
   evmRoutes(app);

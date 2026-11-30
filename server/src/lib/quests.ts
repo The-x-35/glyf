@@ -35,16 +35,17 @@ export type Checked =
 interface ParsedKey { pubkey?: string; signer?: boolean }
 interface ParsedIx { programId?: string }
 
-/** Whether [signature] is a Glyf private payment of at least $1 in [mint],
- *  and whose. */
-export async function checkPrivatePayment(rpc: Rpc, p: {
-  signature: string; feeWallet: string; feeBps: number; mint: string;
-}): Promise<Checked> {
-  const tx = await rpc("getTransaction", [p.signature,
-    { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]) as {
-    meta?: { err?: unknown; preTokenBalances?: never[]; postTokenBalances?: never[] };
-    transaction?: { message?: { accountKeys?: ParsedKey[]; instructions?: ParsedIx[] } };
-  } | null;
+/** A transaction as Solana's getTransaction (jsonParsed) returns it. */
+export type ParsedTx = {
+  blockTime?: number | null;
+  meta?: { err?: unknown; preTokenBalances?: never[]; postTokenBalances?: never[] };
+  transaction?: { message?: { accountKeys?: ParsedKey[]; instructions?: ParsedIx[] } };
+} | null;
+
+export interface FeeCheck { feeWallet: string; feeBps: number; mint: string }
+
+/** Whether [tx] is a Glyf private payment of at least $1 in [mint], and whose. */
+export function judgeTx(tx: ParsedTx, p: FeeCheck): Checked {
   if (!tx?.meta || !tx.transaction?.message) return { status: "pending" };
   if (tx.meta.err) return { status: "invalid", reason: "failed" };
   const message = tx.transaction.message;
@@ -58,6 +59,16 @@ export async function checkPrivatePayment(rpc: Rpc, p: {
   const minFee = (QUEST_MIN_PAYMENT_USDC_UNITS * BigInt(p.feeBps)) / 10_000n;
   if (fee < minFee) return { status: "invalid", reason: "too-small" };
   return { status: "ok", wallet: payer.pubkey, fee };
+}
+
+export function getParsedTx(rpc: Rpc, signature: string): Promise<ParsedTx> {
+  return rpc("getTransaction", [signature,
+    { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]) as Promise<ParsedTx>;
+}
+
+/** [signature] judged by [judgeTx]. */
+export async function checkPrivatePayment(rpc: Rpc, p: FeeCheck & { signature: string }): Promise<Checked> {
+  return judgeTx(await getParsedTx(rpc, p.signature), p);
 }
 
 // MARK: Storage
@@ -149,4 +160,35 @@ export class QuestClaims {
     const sql = await this.sql();
     await sql(`delete from glyf_quest_claims where quest = $1 and user_id = $2`, [quest, userId]);
   }
+}
+
+// MARK: Reward
+
+const DAY = 24 * 3600 * 1000;
+
+/** The month of Plus for [userId], once per account and per wallet. "won"
+ *  when this call gave it; otherwise why not. The month stacks on the same
+ *  plan like a gift code's (a purchase named quest:magicblock:<user>). */
+export async function grantQuestReward(deps: {
+  users: import("./users.js").Users; claims: QuestClaims; now?: () => number;
+}, userId: string, wallet: string, signature: string): Promise<Claimed> {
+  const now = deps.now ?? Date.now;
+  const claimed = await deps.claims.claim(QUEST_MAGICBLOCK, userId, wallet, signature);
+  if (claimed !== "won") return claimed;
+  try {
+    const current = await deps.users.refreshPlan(userId);
+    const runsTo = current.plan === QUEST_REWARD.plan ? current.expiresAt?.getTime() ?? 0 : 0;
+    await deps.users.recordPurchase(userId, {
+      originalTransactionId: `quest:magicblock:${userId}`,
+      productId: `quest.${QUEST_REWARD.plan}.${QUEST_REWARD.days}d`,
+      plan: QUEST_REWARD.plan,
+      expiresAt: new Date(Math.max(now(), runsTo) + QUEST_REWARD.days * DAY),
+      environment: "quest",
+    });
+  } catch (err) {
+    await deps.claims.release(QUEST_MAGICBLOCK, userId).catch(() => {});
+    throw err;
+  }
+  await deps.users.refreshPlan(userId);
+  return "won";
 }
