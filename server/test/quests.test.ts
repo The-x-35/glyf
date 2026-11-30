@@ -19,8 +19,18 @@ const real = JSON.parse(readFileSync(new URL("./fixtures/magicblock-private-paym
 type Tx = typeof real;
 const clone = (): Tx => JSON.parse(JSON.stringify(real));
 
+const sgtMint = JSON.parse(readFileSync(new URL("./fixtures/seeker-genesis-mint.json", import.meta.url), "utf8"));
+/** Wallets that hold a Seeker Genesis Token. */
+const SEEKERS = new Set([PAYER, "8Mah2rGs3teiMDyKF1iiaPeTMGs86dy2hZM1gyEfr8F6"]);
+
 function rpcOf(txs: Record<string, Tx | null>): Rpc {
   return async (method, params) => {
+    if (method === "getTokenAccountsByOwner") {
+      return { value: SEEKERS.has(params[0] as string)
+        ? [{ account: { data: { parsed: { info: { mint: "5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj", tokenAmount: { amount: "1" } } } } } }]
+        : [] };
+    }
+    if (method === "getMultipleAccounts") return { value: [sgtMint] };
     expect(method).toBe("getTransaction");
     return txs[params[0] as string] ?? null;
   };

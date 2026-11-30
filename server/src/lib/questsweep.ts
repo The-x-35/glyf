@@ -4,7 +4,9 @@
  *
  * Which payments count: every Glyf private payment pays Glyf's fee into the
  * fee vault's USDC account, so the vault's recent transactions are the list
- * to read (judgeTx keeps the MagicBlock private payments of $1 or more).
+ * to read (judgeTx keeps the MagicBlock private payments of $1 or more), and
+ * only from a Seeker: the paying wallet holds a Seeker Genesis Token
+ * (lib/seeker.ts; Arpit 2026-11-30, "only on dapp store seeker devices").
  * Each transaction is read from Solana once and remembered
  * (glyf_quest_payments).
  *
@@ -22,6 +24,7 @@ import type { Rpc } from "./cryptopay.js";
 import {
   QUEST_MAGICBLOCK, QuestClaims, getParsedTx, grantQuestReward, judgeTx, type FeeCheck,
 } from "./quests.js";
+import { seekerMints } from "./seeker.js";
 import type { SqlQuery, Users } from "./users.js";
 
 /** Payments before this don't count (the quest went up on 30 Nov 2026). */
@@ -215,9 +218,11 @@ export class QuestSweep {
       const tx = await getParsedTx(rpc, s.signature!);
       const verdict = judgeTx(tx, fee);
       if (verdict.status === "pending") continue;
+      // The quest is for Seeker phones only (Arpit, 2026-11-30).
+      const seeker = verdict.status === "ok" && (await seekerMints(rpc, verdict.wallet)).length > 0;
       const payment: VaultPayment = {
         signature: s.signature!,
-        wallet: verdict.status === "ok" ? verdict.wallet : null,
+        wallet: verdict.status === "ok" && seeker ? verdict.wallet : null,
         blockTime: (tx?.blockTime ?? s.blockTime ?? 0) * 1000,
       };
       await this.d.ledger.save(payment);

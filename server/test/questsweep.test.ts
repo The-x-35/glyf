@@ -15,6 +15,8 @@ const OTHER = "8Mah2rGs3teiMDyKF1iiaPeTMGs86dy2hZM1gyEfr8F6";
 const SIG = "4rXcSuGEWy656K3CUAmxko8uZECpToY4HD5uFzfcqsp6jBuLdeskk23hn7EjHcNGYUKdQ8hF6RpDW5Et5sCFsVP8";
 const PLAIN = SIG.slice(0, -1) + "9";
 const real = JSON.parse(readFileSync(new URL("./fixtures/magicblock-private-payment.json", import.meta.url), "utf8"));
+const sgtMint = JSON.parse(readFileSync(new URL("./fixtures/seeker-genesis-mint.json", import.meta.url), "utf8"));
+const SGT = "5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj";
 
 /** Monday 30 Nov 2026, 10:00 UTC. */
 const MON = Date.UTC(2026, 10, 30, 10);
@@ -93,11 +95,18 @@ function memoryDb(clock: () => number) {
 }
 
 /** Solana with the vault's history set by the test. */
-function chain() {
+function chain(seekers: string[] = [PAYER]) {
   const history: { signature: string; blockTime: number; tx: unknown }[] = [];
   let reads = 0;
   const rpc: Rpc = async (method, params) => {
-    if (method === "getTokenAccountsByOwner") return { value: [{ pubkey: VAULT_ATA }] };
+    if (method === "getTokenAccountsByOwner") {
+      if ((params[1] as { programId?: string }).programId) {
+        return { value: seekers.includes(params[0] as string)
+          ? [{ account: { data: { parsed: { info: { mint: SGT, tokenAmount: { amount: "1" } } } } } }] : [] };
+      }
+      return { value: [{ pubkey: VAULT_ATA }] };
+    }
+    if (method === "getMultipleAccounts") return { value: (params[0] as string[]).map(() => sgtMint) };
     if (method === "getSignaturesForAddress") {
       expect(params[0]).toBe(VAULT_ATA);
       return history.map(h => ({ signature: h.signature, err: null, blockTime: h.blockTime / 1000 })).reverse();
@@ -113,10 +122,10 @@ function chain() {
   return { rpc, pay, reads: () => reads };
 }
 
-function setup() {
+function setup(seekers?: string[]) {
   let now = MON;
   const db = memoryDb(() => now);
-  const solana = chain();
+  const solana = chain(seekers);
   const users = new Users(db.sql);
   const sweep = makeQuestSweep({
     users, claims: new QuestClaims(db.sql), ledger: new QuestLedger(db.sql),
@@ -166,6 +175,16 @@ describe("the MagicBlock quest on the server alone", () => {
     solana.pay(SIG, Date.UTC(2026, 10, 29)); // Sunday, before the quest went up
     at(MON + 30 * MIN);
     expect(await sweep.done(PAYER)).toBe(false);
+  });
+
+  it("only counts payments from a Seeker's wallet (it holds a Seeker Genesis Token)", async () => {
+    const { solana, users, sweep, at } = setup([]);
+    await sweep.looked("google:pixel", PAYER);
+    solana.pay(SIG, MON + 2 * MIN);
+    at(MON + 30 * MIN);
+    expect(await sweep.done(PAYER)).toBe(false);
+    await sweep.looked("google:pixel", PAYER);
+    expect(await users.plan("google:pixel")).toBe("free");
   });
 
   it("reads each vault transaction from Solana once", async () => {

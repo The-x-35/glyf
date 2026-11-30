@@ -6,6 +6,7 @@ import {
   QUEST_MAGICBLOCK, QUEST_REWARD, QuestClaims, checkPrivatePayment, grantQuestReward,
 } from "../lib/quests.js";
 import { QuestLedger, QuestSweep } from "../lib/questsweep.js";
+import { seekerMints } from "../lib/seeker.js";
 import { Users } from "../lib/users.js";
 import { privateFee } from "./wallet.js";
 
@@ -112,6 +113,9 @@ export function questRoutes(app: FastifyInstance, deps: QuestDeps = {}): void {
         });
       }
 
+      if ((await seekerMints(rpc(), checked.wallet)).length === 0) {
+        return reply.code(422).send({ ok: false, error: "The quest is for payments from a Seeker's wallet" });
+      }
       const claimed = await grantQuestReward({ users, claims, now }, id, checked.wallet, signature);
       if (claimed !== "won") {
         return reply.code(409).send({

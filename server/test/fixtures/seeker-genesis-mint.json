@@ -1,0 +1,51 @@
+{
+ "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+ "data": {
+  "parsed": {
+   "info": {
+    "decimals": 0,
+    "extensions": [
+     {
+      "extension": "metadataPointer",
+      "state": {
+       "authority": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4",
+       "metadataAddress": "GT22s89nU4iWFkNXj1Bw6uYhJJWDRPpShHt4Bk8f99Te"
+      }
+     },
+     {
+      "extension": "permanentDelegate",
+      "state": {
+       "delegate": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4"
+      }
+     },
+     {
+      "extension": "mintCloseAuthority",
+      "state": {
+       "closeAuthority": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4"
+      }
+     },
+     {
+      "extension": "groupMemberPointer",
+      "state": {
+       "authority": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4",
+       "memberAddress": "5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj"
+      }
+     },
+     {
+      "extension": "tokenGroupMember",
+      "state": {
+       "group": "GT22s89nU4iWFkNXj1Bw6uYhJJWDRPpShHt4Bk8f99Te",
+       "memberNumber": 20,
+       "mint": "5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj"
+      }
+     }
+    ],
+    "freezeAuthority": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4",
+    "isInitialized": true,
+    "mintAuthority": "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4",
+    "supply": "1"
+   },
+   "type": "mint"
+  }
+ }
+}
