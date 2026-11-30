@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glyf/wallet/wallet_flow.dart';
 
-/// The MagicBlock quest's month of Max after a private payment
+/// The MagicBlock quest's month of Plus after a private payment
 /// (server routes/quests.ts): asked again while Solana confirms, and never
 /// in the way of the payment.
 void main() {

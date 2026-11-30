@@ -446,7 +446,7 @@ abstract final class WalletFlow {
           yield await _told(PayOutcome(
             state: PayState.done,
             title: 'Sent privately',
-            detail: '${pending.summary} · 1 month of Max added',
+            detail: '${pending.summary} · 1 month of Plus added',
             signature: signature,
             kind: pending.kind,
           ));
@@ -518,7 +518,7 @@ abstract final class WalletFlow {
 
   /// How it went, written where the keyboard reads (shared settings): back
   /// in the chat, the keyboard says it once and clears it.
-  /// The MagicBlock quest's month of Max: the server checks [signature] on
+  /// The MagicBlock quest's month of Plus: the server checks [signature] on
   /// Solana, asked again while it confirms. Never in the way of the payment:
   /// anything that goes wrong is just no reward.
   static Future<bool> claimQuest(String signature,

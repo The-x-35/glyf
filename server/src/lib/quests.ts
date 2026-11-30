@@ -1,6 +1,6 @@
 /**
  * The MagicBlock quest (quests.magicblock.app/projects/glyf): make a private
- * payment from Glyf and get a month of Max.
+ * payment from Glyf and get a month of Plus.
  *
  * A Glyf private payment is one Solana transaction that carries both
  * MagicBlock's private-payments program and Glyf's fee to the fee vault
@@ -19,11 +19,11 @@ export const MAGICBLOCK_PRIVATE_PROGRAM = "SPLxh1LVZzEkX99H6rqYizhytLWPZVV296zyY
 
 export const QUEST_MAGICBLOCK = "magicblock-private-payment";
 
-/** The reward: the same month of Max a gift code gives. */
-export const QUEST_REWARD = { plan: "max" as const, days: 30 };
+/** The reward: a month of Plus (Arpit 2026-11-30: "give glyf pro 1 month"; the paid tier below Max). */
+export const QUEST_REWARD = { plan: "plus" as const, days: 30 };
 
 /** A payment of at least $1: below that the fee rounds to nothing worth
- *  checking, and a month of Max shouldn't cost a cent to farm. */
+ *  checking, and a free month shouldn't cost a cent to farm. */
 export const QUEST_MIN_PAYMENT_USDC_UNITS = 1_000_000n;
 
 export type Checked =

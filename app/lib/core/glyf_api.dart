@@ -338,7 +338,7 @@ abstract final class GlyfApi {
   }
 
   /// The MagicBlock quest (server routes/quests.ts): [signature] is a private
-  /// payment that just landed. True once the server added the month of Max;
+  /// payment that just landed. True once the server added the month of Plus;
   /// false when it doesn't count (done before, under $1, quest off, signed
   /// out); null while Solana hasn't confirmed it.
   static Future<bool?> claimMagicBlockQuest(String signature) async {

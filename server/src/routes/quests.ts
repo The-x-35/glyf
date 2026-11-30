@@ -12,7 +12,7 @@ import { privateFee } from "./wallet.js";
  * POST /quests/magicblock/claim {signature} — the phone sends this right
  * after a private payment lands (wallet_flow.dart). The server reads that
  * transaction on Solana (lib/quests.ts) and, the first time for this account
- * and this wallet, adds a month of Max, kept as a purchase named
+ * and this wallet, adds a month of Plus, kept as a purchase named
  * "quest:magicblock:<user>" so it stacks and runs out like a gift code's.
  *
  * GET /quests/magicblock — whether the quest is on and this account has
@@ -71,7 +71,7 @@ export function questRoutes(app: FastifyInstance, deps: QuestDeps = {}): void {
 
     try {
       if (await claims.done(QUEST_MAGICBLOCK, id)) {
-        return reply.code(409).send({ ok: false, error: "This account already got its month of Max" });
+        return reply.code(409).send({ ok: false, error: "This account already got its month of Plus" });
       }
       const { wallet: feeWallet, bps } = fee();
       const checked = await checkPrivatePayment(rpc(), {
@@ -92,7 +92,7 @@ export function questRoutes(app: FastifyInstance, deps: QuestDeps = {}): void {
         return reply.code(409).send({
           ok: false,
           error: claimed === "account-done"
-            ? "This account already got its month of Max"
+            ? "This account already got its month of Plus"
             : "This wallet already finished the quest",
         });
       }

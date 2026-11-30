@@ -143,15 +143,15 @@ describe("POST /quests/magicblock/claim", () => {
     return { app, db, users, claim, status };
   }
 
-  it("gives a month of Max for a Glyf private payment", async () => {
+  it("gives a month of Plus for a Glyf private payment", async () => {
     const { users, claim, status, db } = setup();
-    expect((await status("google:1")).json()).toMatchObject({ live: true, done: false, reward: { plan: "max", days: 30 } });
+    expect((await status("google:1")).json()).toMatchObject({ live: true, done: false, reward: { plan: "plus", days: 30 } });
     const res = await claim("google:1", SIG);
     expect(res.statusCode).toBe(200);
     const days = (Date.parse(res.json().expiresAt) - Date.now()) / DAY;
     expect(days).toBeGreaterThan(29.9);
     expect(days).toBeLessThan(30.1);
-    expect(await users.plan("google:1")).toBe("max");
+    expect(await users.plan("google:1")).toBe("plus");
     expect(db.claims).toEqual([{ quest: QUEST_MAGICBLOCK, wallet: PAYER, user_id: "google:1", signature: SIG }]);
     expect((await status("google:1")).json()).toMatchObject({ done: true });
   });
@@ -162,7 +162,7 @@ describe("POST /quests/magicblock/claim", () => {
     // Same account, another payment from another wallet.
     const again = await claim("google:1", SIG3);
     expect(again.statusCode).toBe(409);
-    expect(again.json().error).toBe("This account already got its month of Max");
+    expect(again.json().error).toBe("This account already got its month of Plus");
     // Another account, a new payment from the same wallet.
     const sameWallet = await claim("apple:2", SIG2);
     expect(sameWallet.statusCode).toBe(409);
