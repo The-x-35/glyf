@@ -594,6 +594,23 @@ a {
   user-select: none;
 }
 
+.store-live {
+  opacity: 1;
+  filter: none;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+
+.store-live:hover {
+  transform: translateY(-1px);
+}
+
+.store-live:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
 .store-lines {
   display: flex;
   flex-direction: column;

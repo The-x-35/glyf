@@ -21,9 +21,29 @@ const PlayMark = () => (
   </svg>
 );
 
-/** Greyed out on purpose: the apps aren't in the stores yet. */
+/** Three slanted bars: the dApp Store badge's mark, in the badge's ink. */
+const DappStoreMark = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden>
+    <path d="M6.2 4h14.3l-2.7 3.4H3.5z" />
+    <path d="M3.5 10.3h14.3l2.7 3.4H6.2z" />
+    <path d="M6.2 16.6h14.3l-2.7 3.4H3.5z" />
+  </svg>
+);
+
+/** Live on the Solana dApp Store (Seeker) since Nov 2026; the dApp Store's
+ *  own link opens Glyf's listing there (docs.solanamobile.com, "Link to
+ *  dApp listing page"). The App Store and Google Play stay greyed out. */
+const DAPP_STORE = "solanadappstore://details?id=com.arpit.glyf";
+
 const StoreBadges = () => (
-  <div className="stores" aria-label="Coming soon to the App Store and Google Play">
+  <div className="stores" aria-label="On the Solana dApp Store; coming soon to the App Store and Google Play">
+    <a className="store store-live" href={DAPP_STORE} title="Opens on a Seeker">
+      <DappStoreMark />
+      <span className="store-lines">
+        <small>Get it on the Seeker</small>
+        <b>dApp Store</b>
+      </span>
+    </a>
     <span className="store" aria-disabled="true">
       <AppleMark />
       <span className="store-lines">
