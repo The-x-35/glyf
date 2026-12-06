@@ -1214,6 +1214,8 @@ final class GlyfEngineTests: XCTestCase {
                                         mints: ["SOL": sol])
         XCTAssertEqual(Smart.chip(for: "buying $sol", fields: [], rates: rates),
                        .money(shown: "1 SOL = $111.77", insert: " = $111.77", buy: sol))
+        XCTAssertEqual(Smart.chip(for: "buying $sol", fields: [], rates: rates)?.extra, "Chart",
+                       "a ticker's price opens CoinGecko's chart, with Buy and Sell under it")
         XCTAssertEqual(Smart.chip(for: "$bonk", fields: [], rates: rates),
                        .money(shown: "1 BONK = $0.0000036", insert: " = $0.0000036"), "no address, no Buy")
         XCTAssertEqual(Smart.price(0.5), "$0.50")

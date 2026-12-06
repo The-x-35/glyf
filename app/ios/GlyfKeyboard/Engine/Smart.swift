@@ -121,11 +121,11 @@ enum Smart {
                 }
             }
         }
-        /// A second action, as a button beside the first: Buy on a token's
+        /// A second action, as a button beside the first: Chart on a token's
         /// price, Send or Buy on a copied address (whose own tap pastes it).
         var extra: String? {
             switch self {
-            case .money(_, _, let mint): return mint == nil ? nil : "Buy"
+            case .money(_, _, let mint): return mint == nil ? nil : "Chart"
             case .paste(let t): return TextPDF.offers(t) ? "PDF" : nil
             case .convert(let c): return c.request == nil ? nil : "Request"
             case .pay(_, _, _, let copied): return copied == nil ? nil : "Send"

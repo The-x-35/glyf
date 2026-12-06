@@ -2306,6 +2306,13 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                                    newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd)
+        // The field can move its cursor before the keys are built (a paste or
+        // typed text while the keyboard is still coming up): nothing to redraw yet.
+        if (!::keyboard.isInitialized) {
+            selStart = newSelStart
+            selEnd = newSelEnd
+            return
+        }
         reloadSettingsIfChanged()
         selStart = newSelStart
         selEnd = newSelEnd
@@ -2783,10 +2790,11 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
         // An address on screen: a wallet (Send) or a token (Buy)? Only a
         // lookup can tell; the strip is arranged again when it lands.
-        // Without the wallet on, nothing to send or buy: a price is only a price.
+        // Without the wallet on, nothing to send or buy; a price keeps its
+        // token so Chart still opens CoinGecko's card (Buy and Sell there ask
+        // for the wallet).
         if (!walletOn) chip = when (val c = chip) {
             is Smart.Chip.Pay, is Smart.Chip.Buy, is Smart.Chip.Trade -> null
-            is Smart.Chip.Money -> c.copy(buy = null)
             // The pot and pay links are the wallet's too; a bill split is still sums.
             is Smart.Chip.Action -> if (c.intent.startsWith("near:")) null else c
             is Smart.Chip.Convert -> if (c.answer.request != null) c.copy(answer = c.answer.copy(request = null)) else c
@@ -2871,20 +2879,16 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                     is Smart.Chip.Money -> "money"
                     else -> "calc"
                 }
-                // A token's price can be bought, too: Buy beside Insert.
+                // A token's price has a chart: Chart beside Insert opens CoinGecko's
+                // card over the keys, with Buy and Sell under the line.
                 val mint = (chip as? Smart.Chip.Money)?.buy
                 // "1 SOL = $121.39": the ticker and its price, off the chip.
                 val shown = (chip as? Smart.Chip.Money)?.shown?.split(" ")
                 return showStripChip("smart", Smart.key(chip), Smart.display(chip), Smart.verb(chip) ?: "",
-                    extra = if (mint != null) "Buy" else null,
+                    extra = if (mint != null) "Chart" else null,
                     onExtra = {
                         hideStripChip()
-                        // A share Base has ($apple): bought there with USDC, on Uniswap (android-trade).
-                        val share = shown?.getOrNull(1)?.let { TradeIntent.baseStock(it) }
-                        val onBase = share?.let { TradeIntent.parse("buy \$10 of ${it.lowercase()} on base") }
-                        if (onBase != null) showTradePanel(onBase)
-                        else if (mint != null) showPayPanel(PayPanelView.Intent.Buy(
-                            mint, shown?.getOrNull(1) ?: "", shown?.getOrNull(3)))
+                        if (mint != null) showMarketPanel(mint, shown?.getOrNull(1) ?: "", shown?.getOrNull(3))
                     }) {
                     val ic = currentInputConnection
                     // A saved detail after "email" or "my number is", with a space between.
@@ -6121,6 +6125,36 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** The Calendar tool: a month and the chosen day's events, in place of
      *  the keys (iOS CalendarSurface). */
     /** g menu → Games: Snake and Chomp over the keys, the strip staying put. */
+    /** A token's CoinGecko card over the keys (MarketPanelView): price, a
+     *  1H/24H/7D/30D line, and Buy / Sell under it. */
+    private fun showMarketPanel(mint: String, symbol: String, price: String?) {
+        dismissFeaturePanel()
+        val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
+        keyboard.visibility = View.GONE
+        val panel = MarketPanelView(
+            this, keyboard.palette(),
+            backendURL = settings.optString("backendURL"),
+            mint = mint, symbol = symbol, price = price,
+            onBuy = onBuy@{ sym, shownPrice ->
+                if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return@onBuy }
+                // A share Base has ($apple): bought there with USDC, on Uniswap (android-trade).
+                val onBase = TradeIntent.baseStock(sym)?.let { TradeIntent.parse("buy \$10 of ${it.lowercase()} on base") }
+                if (onBase != null) showTradePanel(onBase)
+                else showPayPanel(PayPanelView.Intent.Buy(mint, sym, shownPrice))
+            },
+            onSell = onSell@{ sym ->
+                if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return@onSell }
+                // Selling is a buy of USDC paid in the token.
+                showPayPanel(PayPanelView.Intent.Buy(PayPanelView.USDC, "USDC", null, payWith = mint, payWithSymbol = sym))
+            },
+        )
+        root.addView(panel, root.indexOfChild(keyboard),
+            android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, keysH))
+        featurePanel = panel
+        showStripTitle(symbol.ifEmpty { "Chart" }, onBack = null, icon = "pay")
+    }
+
     /** Paying stays in the keyboard; only the signature is Phantom's,
      *  reached through a flash of the app (PayPanelView). */
     private fun showPayPanel(intent: PayPanelView.Intent) {
@@ -6144,7 +6178,11 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         featurePanel = panel
         // iOS: the strip names it, "✕ [dollarsign.circle] Pay"; a buy by
         // what it buys ("Buy AAPL"), its panel then all cards.
-        showStripTitle(if (intent is PayPanelView.Intent.Buy) "Buy ${intent.symbol}" else "Pay",
+        showStripTitle(when {
+            intent is PayPanelView.Intent.Buy && intent.payWith != null -> "Sell ${intent.payWithSymbol ?: ""}"
+            intent is PayPanelView.Intent.Buy -> "Buy ${intent.symbol}"
+            else -> "Pay"
+        },
             onBack = null, icon = "pay")
     }
 

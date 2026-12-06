@@ -132,8 +132,13 @@ final class PaySurface: UIView {
     private static let pillFill = UIColor { $0.userInterfaceStyle == .dark
         ? UIColor.white.withAlphaComponent(0.12) : UIColor.black.withAlphaComponent(0.06) }
 
-    init(intent: Intent) {
+    /// Selling from the market card: a buy of USDC paid in this token, which
+    /// the You pay card starts on.
+    private let sellFrom: (mint: String, symbol: String)?
+
+    init(intent: Intent, payWith: (mint: String, symbol: String)? = nil) {
         self.intent = intent
+        self.sellFrom = payWith
         switch intent {
         case .send(let address, let amount, let token):
             to = address
@@ -141,7 +146,7 @@ final class PaySurface: UIView {
             super.init(frame: .zero)
             if let amount { amountEditor.setText(amount) }
         case .buy:
-            paying = Self.sol
+            paying = payWith.map { Asset(mint: $0.mint, symbol: $0.symbol, decimals: 6, amount: 0) } ?? Self.sol
             super.init(frame: .zero)
         }
         backgroundColor = Glass.touchableGrid
@@ -155,6 +160,14 @@ final class PaySurface: UIView {
                 self?.requote()
             }
         }
+        // A token the wallet may not list yet: its decimals, so the amount is right.
+        if let sell = payWith {
+            tokenMeta(sell.mint) { [weak self] symbol, decimals in
+                guard let self, self.paying.mint == sell.mint, self.paying.amount == 0, let decimals else { return }
+                self.paying = Asset(mint: sell.mint, symbol: sell.symbol.isEmpty ? (symbol ?? "") : sell.symbol, decimals: decimals, amount: 0)
+                self.renderGo()
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -163,6 +176,7 @@ final class PaySurface: UIView {
 
     /// The strip's header while the panel is up.
     var headerTitle: String {
+        if let sell = sellFrom { return "Sell \(sell.symbol)" }
         if case .buy(_, let symbol, _) = intent { return "Buy \(symbol)" }
         return "Send"
     }
@@ -978,7 +992,9 @@ final class PaySurface: UIView {
         } else if short {
             goButton.setTitle("Not enough \(paying.symbol)", for: .normal)
         } else {
-            goButton.setTitle("Buy \(paid.map { "≈ \(Self.dollars($0)) of " } ?? "")\(symbol)", for: .normal)
+            goButton.setTitle(sellFrom != nil
+                ? "Sell \(paid.map { "≈ \(Self.dollars($0)) of " } ?? "")\(paying.symbol)"
+                : "Buy \(paid.map { "≈ \(Self.dollars($0)) of " } ?? "")\(symbol)", for: .normal)
         }
         goButton.alpha = amount == nil || short ? 0.45 : 1
         setNeedsLayout()

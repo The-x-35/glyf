@@ -43,7 +43,10 @@ class PayPanelView(
 
     sealed class Intent {
         data class Send(val to: String?, val amount: String?, val token: String?) : Intent()
-        data class Buy(val mint: String, val symbol: String, val price: String?) : Intent()
+        /** `payWith`: the mint to pay with, picked first — a Sell from the market
+         *  card is a buy of USDC paid in the token (its symbol in `payWithSymbol`). */
+        data class Buy(val mint: String, val symbol: String, val price: String?,
+                       val payWith: String? = null, val payWithSymbol: String? = null) : Intent()
     }
 
     data class Asset(val mint: String, var symbol: String, val decimals: Int, val amount: Double)
@@ -97,7 +100,9 @@ class PayPanelView(
     private var to: String? = (intent as? Intent.Send)?.to
     private var amount = cleanAmount((intent as? Intent.Send)?.amount ?: "")
     private var paying = if ((intent as? Intent.Send)?.token?.uppercase() == "SOL")
-        Asset(WSOL, "SOL", 9, 0.0) else if (isBuy) Asset(WSOL, "SOL", 9, 0.0)
+        Asset(WSOL, "SOL", 9, 0.0)
+        else if (isBuy) (intent as Intent.Buy).payWith?.let { Asset(it, intent.payWithSymbol ?: "", 6, 0.0) }
+            ?: Asset(WSOL, "SOL", 9, 0.0)
         else Asset(USDC, "USDC", 6, 0.0)
     private var assets = mutableListOf(Asset(WSOL, "SOL", 9, 0.0), Asset(USDC, "USDC", 6, 0.0))
     private var isPrivate = false
@@ -185,6 +190,14 @@ class PayPanelView(
             targetDecimals = decimals
             requote()
         }
+        // Selling a token the wallet may not list yet: its decimals, so the amount is right.
+        (intent as? Intent.Buy)?.payWith?.let { mint ->
+            tokenMeta(mint) { symbol, decimals ->
+                if (paying.mint == mint && paying.amount == 0.0 && decimals != null)
+                    paying = Asset(mint, paying.symbol.ifEmpty { symbol ?: "" }, decimals, 0.0)
+                render()
+            }
+        }
     }
 
     // MARK: build
@@ -207,7 +220,11 @@ class PayPanelView(
         title.textSize = 15f
         title.typeface = Typeface.DEFAULT_BOLD
         title.setTextColor(palette.ink)
-        title.text = if (intent is Intent.Buy) "Buy ${intent.symbol}" else "Send"
+        title.text = when {
+            intent is Intent.Buy && intent.payWith != null -> "Sell ${intent.payWithSymbol ?: ""}"
+            intent is Intent.Buy -> "Buy ${intent.symbol}"
+            else -> "Send"
+        }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         balance.textSize = 11.5f
         balance.setTextColor(palette.inkSoft)
@@ -587,6 +604,7 @@ class PayPanelView(
         go.text = when {
             value == null -> "Enter an amount"
             short -> "Not enough ${paying.symbol}"
+            buy.payWith != null -> "Sell " + (paid?.let { "≈ ${dollars(it)} of " } ?: "") + paying.symbol
             else -> "Buy " + (paid?.let { "≈ ${dollars(it)} of " } ?: "") + buy.symbol
         }
         go.alpha = if (value == null || short) 0.45f else 1f

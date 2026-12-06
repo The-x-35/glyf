@@ -27,6 +27,7 @@ TEST_SHARED = %w[
   Engine/Games.swift
   Engine/SpaceGesture.swift
   Engine/Smart.swift
+  Engine/MarketMath.swift
   Engine/StripPolicy.swift
   Engine/TradeIntent.swift
   Engine/TradeEdit.swift

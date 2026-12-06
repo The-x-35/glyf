@@ -103,6 +103,11 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var pay: PaySurface?
     /// What the pay strip opens with (set right before setSurface(.pay)).
     private var pendingPay: PaySurface.Intent?
+    /// A Sell from the market card: the token the pay panel pays with.
+    private var pendingPayWith: (mint: String, symbol: String)?
+    /// A token's CoinGecko card over the keys: price, chart, Buy and Sell.
+    private var market: MarketSurface?
+    private var pendingMarket: (mint: String, symbol: String, price: String?)?
     /// A trade said in words, over the keys: Uniswap, Jupiter or Definitive
     /// Flash, signed in the person's own wallet app.
     private var trade: TradeSurface?
@@ -146,7 +151,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var cursorMirror: CursorMirror?
     private var lastCursorAdjust: CFTimeInterval = 0
 
-    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, noteEdit, act, clipboard, games, pay, trade, pot }
+    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, noteEdit, act, clipboard, games, pay, trade, pot, market }
     private var surface: Surface = .none
 
     /// When set, key input routes into an inline editor (bar prompt / emoji search).
@@ -268,7 +273,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // emoji search.
         case .connector where calendarView?.editingTitle == true:
             return base + EventComposer.editStripHeight
-        case .shell, .connector, .act, .clipboard, .games, .pay, .trade, .pot: return base
+        case .shell, .connector, .act, .clipboard, .games, .pay, .trade, .pot, .market: return base
         }
     }
 
@@ -782,6 +787,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // words are for the chat, not for a price.
         case .trade: return (trade?.headerIcon ?? "arrow.triangle.2.circlepath", trade?.headerTitle ?? "Trade")
         case .pot: return (pot?.headerIcon, pot?.headerTitle ?? "Group pot")
+        case .market: return ("chart.xyaxis.line", market?.headerTitle ?? "Chart")
         case .connector where connector?.searchActive != true: return ("calendar", "Calendar")
         default: return (nil, nil)
         }
@@ -1013,6 +1019,11 @@ final class GlyfKeyboardViewController: UIInputViewController {
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
             keyboardView.isHidden = true
             pot?.frame = panelRect(w, h)
+        case .market:
+            toolbar.isHidden = false
+            toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
+            keyboardView.isHidden = true
+            market?.frame = panelRect(w, h)
         case .connector:
             toolbar.isHidden = connector?.searchActive == true
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
@@ -1094,7 +1105,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
             for overlay in [self.shell, self.bar, self.emoji, self.connector,
                             self.search, self.noteEdit, self.hud, self.calendarView,
                             self.tonesPopup, self.act, self.clipStrip,
-                            self.clipboardPanel, self.games, self.pay, self.trade, self.pot] as [UIView?] {
+                            self.clipboardPanel, self.games, self.pay, self.trade, self.pot, self.market] as [UIView?] {
                 overlay?.alpha = 1
             }
             self.view.layoutIfNeeded()
@@ -1152,6 +1163,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
             pot?.removeFromSuperview(); pot = nil
             keyboardView.context = KeyboardContext(keyboardType: textDocumentProxy.keyboardType)
             keyboardView.setMode(.letters)
+        case .market:
+            market?.removeFromSuperview(); market = nil
         case .trade:
             trade?.removeFromSuperview(); trade = nil
             // Closed mid-value: the field's own keys again, not the pad.
@@ -1245,8 +1258,9 @@ final class GlyfKeyboardViewController: UIInputViewController {
             games = g
             MemoryLogger.logSurface("games")
         case .pay:
-            let p = PaySurface(intent: pendingPay ?? .send(to: nil, amount: nil, token: nil))
+            let p = PaySurface(intent: pendingPay ?? .send(to: nil, amount: nil, token: nil), payWith: pendingPayWith)
             pendingPay = nil
+            pendingPayWith = nil
             p.delegate = self
             content.addSubview(p)
             prepareEntrance(p, animated: animated)
@@ -1270,6 +1284,15 @@ final class GlyfKeyboardViewController: UIInputViewController {
             prepareEntrance(s, animated: animated)
             pot = s
             MemoryLogger.logSurface("pot")
+        case .market:
+            guard let m = pendingMarket else { break }
+            pendingMarket = nil
+            let s = MarketSurface(mint: m.mint, symbol: m.symbol, price: m.price)
+            s.delegate = self
+            content.addSubview(s)
+            prepareEntrance(s, animated: animated)
+            market = s
+            MemoryLogger.logSurface("market")
         case .none:
             break
         }
@@ -1569,6 +1592,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
             return .other(close: "trade:close")
         case .pot:
             return .other(close: "pot:close")
+        case .market:
+            return .other(close: "toolbar:close")
         case .bar:
             return .other(close: "bar:close|toolbar:close")
         }
@@ -1870,7 +1895,9 @@ final class GlyfKeyboardViewController: UIInputViewController {
                               indianGrouping: (SettingsStore.current.region ?? "IN") == "IN",
                               region: SettingsStore.current.region ?? Locale.current.region?.identifier,
                               linkContext: String(before.suffix(2048)))
-        // Without the wallet on, nothing to send or buy: a price is only a price.
+        // Without the wallet on, nothing to send or buy; a price keeps its
+        // token so Chart still opens CoinGecko's card (Buy and Sell there ask
+        // for the wallet).
         if !GlyfToolbar.walletOn {
             switch chip {
             // A copied address still pastes; it just isn't paid.
@@ -1879,7 +1906,6 @@ final class GlyfKeyboardViewController: UIInputViewController {
             // The pot and pay links are the wallet's too; a bill split is still sums.
             case .action(_, _, let intent)? where intent.hasPrefix("near:"): chip = nil
             case .convert(var c)? where c.request != nil: c.request = nil; chip = .convert(c)
-            case .money(let shown, let insert, _)?: chip = .money(shown: shown, insert: insert, buy: nil)
             default: break
             }
         }
@@ -3839,18 +3865,13 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             ClipContext.markDone()
             cachedPaste = nil
             pendingPay = .buy(mint: mint, symbol: symbol, price: price)
-        case .money(let shown, _, _?) where Self.baseShare(shown) != nil:
-            // A share Base has ($apple): bought there with USDC, on Uniswap.
-            if let ticker = Self.baseShare(shown), let t = TradeIntent.parse("buy $10 of \(ticker.lowercased()) on base") {
-                openTradePanel(t)
-            }
-            return
         case .money(let shown, _, let mint?):
-            // "1 SOL = $121.39": the ticker and its price, off the chip.
+            // "1 SOL = $121.39": Chart opens CoinGecko's card for the ticker,
+            // with Buy and Sell under the line.
             let parts = shown.split(separator: " ")
-            pendingPay = .buy(mint: mint,
-                              symbol: parts.count > 1 ? String(parts[1]) : "",
-                              price: parts.count > 3 ? String(parts[3]) : nil)
+            pendingMarket = (mint, parts.count > 1 ? String(parts[1]) : "", parts.count > 3 ? String(parts[3]) : nil)
+            setSurface(.market)
+            return
         case .trade(let t):
             openTradePanel(t)
             return
@@ -4793,6 +4814,28 @@ extension GlyfKeyboardViewController: PotSurfaceDelegate {
 }
 
 // MARK: - PaySurfaceDelegate
+
+extension GlyfKeyboardViewController: MarketSurfaceDelegate {
+
+    func marketBuy(mint: String, symbol: String, price: String?) {
+        guard GlyfToolbar.walletOn else { setSurface(.none); openApp(path: "wallet"); return }
+        // A share Base has ($apple): bought there with USDC, on Uniswap.
+        if let ticker = TradeIntent.baseStock(symbol), let t = TradeIntent.parse("buy $10 of \(ticker.lowercased()) on base") {
+            openTradePanel(t)
+            return
+        }
+        pendingPay = .buy(mint: mint, symbol: symbol, price: price)
+        setSurface(.pay)
+    }
+
+    func marketSell(mint: String, symbol: String) {
+        guard GlyfToolbar.walletOn else { setSurface(.none); openApp(path: "wallet"); return }
+        // Selling is a buy of USDC paid in the token.
+        pendingPay = .buy(mint: PaySurface.usdcMint, symbol: "USDC", price: nil)
+        pendingPayWith = (mint, symbol)
+        setSurface(.pay)
+    }
+}
 
 extension GlyfKeyboardViewController: PaySurfaceDelegate {
 
