@@ -28,6 +28,7 @@ import { meRoutes } from "./routes/me.js";
 import { billingRoutes } from "./routes/billing.js";
 import { codeRoutes } from "./routes/codes.js";
 import { makeQuestSweep, questRoutes } from "./routes/quests.js";
+import { pulseRoutes } from "./routes/pulse.js";
 import { cryptoPayRoutes } from "./routes/cryptopay.js";
 import { reportRoutes } from "./routes/report.js";
 import { evmRoutes } from "./routes/evm.js";
@@ -122,6 +123,7 @@ export function buildApp(kv: KV = defaultKV()) {
   billingRoutes(app);
   codeRoutes(app);
   questRoutes(app, { sweep: questSweep });
+  pulseRoutes(app);
   cryptoPayRoutes(app);
   reportRoutes(app);
   evmRoutes(app);

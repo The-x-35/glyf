@@ -45,6 +45,9 @@ export const OPEN_PATHS: readonly (string | RegExp)[] = [
   // MagicQuests asks whether a wallet finished Glyf's quest (routes/quests.ts);
   // the answer is public on Solana anyway.
   /^\/quests\/magicblock\/done\/[^/?]{1,64}$/,
+  // Glyf Pulse, the Seeker app (routes/pulse.ts): public market data and
+  // public onchain facts, no account involved.
+  /^\/pulse\/(health|search|prices|trending|coin\/[^/?]+|token\/[^/?]+|seeker\/[^/?]+)$/,
 ];
 
 export function isOpen(path: string): boolean {
