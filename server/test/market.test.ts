@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { CoinGecko, safetyOf, SKR_MINT, type Fetch } from "../src/lib/coingecko.js";
 import { isOpen } from "../src/lib/protect.js";
-import { pulseRoutes } from "../src/routes/pulse.js";
+import { marketRoutes } from "../src/routes/market.js";
 
 const POOL = "VY1ZQXjqBwvuWgVfTfhqanJe96GGoQrX7xZZDrWPGiT";
 
@@ -25,6 +25,11 @@ const answers: Record<string, unknown> = {
     data: { attributes: { ohlcv_list: [[2, 1, 1, 1, "0.008", 1], [1, 1, 1, 1, "0.007", 1]] } },
   },
   "/coins/solana/market_chart?vs_currency=usd&days=1": { prices: Array.from({ length: 288 }, (_, i) => [i, 50 + i / 100]) },
+  "/coins/solana?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=true": {
+    id: "solana", name: "Solana", symbol: "sol", image: { large: "https://img/sol.png" }, platforms: {},
+    market_data: { current_price: { usd: 58.5 }, price_change_percentage_24h: 2.8, market_cap: { usd: 3e10 },
+      fully_diluted_valuation: { usd: 3.4e10 }, total_volume: { usd: 2e9 }, sparkline_7d: { price: [57, 58, 58.5] } },
+  },
   "/search?query=bonk": { coins: [{ id: "bonk", name: "Bonk", symbol: "bonk", large: "https://img/bonk.jpg", market_cap_rank: 166 }] },
   "/coins/bonk?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=true": {
     id: "bonk", name: "Bonk", symbol: "bonk", image: { large: "https://img/bonk.jpg" }, platforms: { solana: SKR_MINT },
@@ -163,41 +168,40 @@ describe("CoinGecko client", () => {
   });
 });
 
-describe("/pulse routes", () => {
+describe("/market routes", () => {
   const build = () => {
     const app = Fastify();
-    pulseRoutes(app, {
-      cg: new CoinGecko({ env: {}, fetch: fakeFetch() }),
-      rpc: async () => ({ value: [] }),
-    });
+    marketRoutes(app, { cg: new CoinGecko({ env: {}, fetch: fakeFetch() }) });
     return app;
   };
 
-  it("are open to the Seeker app without a Glyf account", () => {
-    for (const p of ["/pulse/health", "/pulse/search?q=bonk", `/pulse/token/${SKR_MINT}`, "/pulse/coin/bonk",
-      "/pulse/prices?mints=a", "/pulse/chart", "/pulse/top", "/pulse/trending", `/pulse/seeker/${SKR_MINT}`]) expect(isOpen(p)).toBe(true);
-    expect(isOpen("/pulse/anything/else")).toBe(false);
+  it("sit behind the session gate like /rates", () => {
+    for (const p of ["/market/health", `/market/card?mint=${SKR_MINT}`, `/market/chart?mint=${SKR_MINT}&range=7d`]) expect(isOpen(p)).toBe(false);
   });
 
-  it("answers search, token, prices, trending and the Seeker check", async () => {
+  it("give the keyboard a token's card with its line for the range", async () => {
     const app = build();
-    expect((await app.inject(`/pulse/search?q=bonk`)).json().results[0].coinId).toBe("bonk");
-    expect((await app.inject(`/pulse/search?q=${SKR_MINT}`)).json().mint).toBe(SKR_MINT);
-    expect((await app.inject(`/pulse/token/${SKR_MINT}`)).json().token.symbol).toBe("SKR");
-    expect((await app.inject(`/pulse/prices?mints=${SKR_MINT}`)).json().prices[SKR_MINT].usd).toBe(0.0076);
-    expect((await app.inject(`/pulse/trending`)).json().tokens).toHaveLength(1);
-    expect((await app.inject(`/pulse/seeker/${SKR_MINT}`)).json()).toEqual({ ok: true, seeker: false });
-    expect((await app.inject(`/pulse/chart?range=30d&pool=${POOL}`)).json().points).toEqual([0.007, 0.008]);
-    expect((await app.inject(`/pulse/chart?range=2y&coin=solana`)).statusCode).toBe(400);
-    expect((await app.inject(`/pulse/health`)).json()).toEqual({ ok: true, plan: "public", source: "CoinGecko" });
+    const day = (await app.inject(`/market/card?mint=${SKR_MINT}`)).json();
+    expect(day.range).toBe("1d");
+    expect(day.token.symbol).toBe("SKR");
+    expect(day.token.mint).toBe(SKR_MINT);
+    expect(day.token.chart).toBeUndefined();
+    expect(day.points).toEqual([0.0074, 0.0075, 0.0076]);
+    expect((await app.inject(`/market/chart?mint=${SKR_MINT}&range=30d`)).json().points).toEqual([0.007, 0.008]);
+    expect((await app.inject(`/market/health`)).json()).toEqual({ ok: true, plan: "public", source: "CoinGecko" });
   });
 
-  it("turns bad input and unknown tokens into clear errors", async () => {
+  it("prices SOL from its listed coin, which has no pool of its own", async () => {
+    const card = (await build().inject(`/market/card?mint=So11111111111111111111111111111111111111112`)).json();
+    expect(card.token.symbol).toBe("SOL");
+    expect(card.token.mint).toBe("So11111111111111111111111111111111111111112");
+    expect(card.points.length).toBeGreaterThan(10);
+  });
+
+  it("turns bad input into clear errors", async () => {
     const app = build();
-    expect((await app.inject(`/pulse/token/notamint`)).statusCode).toBe(400);
-    expect((await app.inject(`/pulse/token/So11111111111111111111111111111111111111112`)).statusCode).toBe(404);
-    expect((await app.inject(`/pulse/coin/Bad Id`)).statusCode).toBe(404);
-    expect((await app.inject(`/pulse/search`)).statusCode).toBe(400);
-    expect((await app.inject(`/pulse/seeker/nope`)).statusCode).toBe(400);
+    expect((await app.inject(`/market/card?mint=notamint`)).statusCode).toBe(400);
+    expect((await app.inject(`/market/chart?mint=${SKR_MINT}&range=2y`)).statusCode).toBe(400);
+    expect((await app.inject(`/market/chart?mint=${SKR_MINT}`)).statusCode).toBe(400);
   });
 });
