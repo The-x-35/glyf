@@ -108,6 +108,19 @@ describe("CoinGecko client", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("serves the last good answer when CoinGecko rate-limits", async () => {
+    let now = 0;
+    let limited = false;
+    const base = fakeFetch();
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+      limited ? new Response("{}", { status: 429 }) : base(input, init)) as Fetch;
+    const cg = new CoinGecko({ env: {}, fetch, now: () => now });
+    expect((await cg.search("bonk"))[0].coinId).toBe("bonk");
+    now = 10 * 60_000; limited = true;
+    expect((await cg.search("bonk"))[0].coinId).toBe("bonk");
+    await expect(cg.search("nothing-cached")).rejects.toThrow("CoinGecko is busy");
+  });
+
   it("lists each trending token once and drops missing images", async () => {
     const tokens = await new CoinGecko({ env: {}, fetch: fakeFetch() }).trending();
     expect(tokens).toEqual([{ mint: SKR_MINT, name: "Seeker", symbol: "SKR", image: null, priceUsd: 0.0076, change24h: 5, volume24hUsd: 1000 }]);

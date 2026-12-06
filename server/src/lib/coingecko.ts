@@ -117,8 +117,16 @@ export class CoinGecko {
       url = PUBLIC + path;
     }
 
-    const res = await this.fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    let res: Response;
+    try {
+      res = await this.fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    } catch (err) {
+      if (hit) return hit.value as T;
+      throw new CoinGeckoError("CoinGecko didn't answer. Try again in a moment", 502);
+    }
     if (!res.ok) {
+      // Rate limited or down: an answer from a few minutes ago beats none.
+      if (hit && res.status !== 404) return hit.value as T;
       throw new CoinGeckoError(res.status === 429 ? "CoinGecko is busy. Try again in a moment" : `CoinGecko answered ${res.status}`,
         res.status === 404 ? 404 : res.status === 429 ? 429 : 502);
     }
