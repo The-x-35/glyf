@@ -13,7 +13,8 @@ import { seekerMints } from "../lib/seeker.js";
  *   GET /pulse/coin/:id            a listed coin's card (CoinGecko id)
  *   GET /pulse/token/:mint         any Solana token's card, with safety
  *   GET /pulse/prices?mints=a,b    prices for a wallet's tokens (≤30)
- *   GET /pulse/trending            what's moving on Solana
+ *   GET /pulse/top                 the Solana ecosystem's biggest listed coins
+ *   GET /pulse/trending            what's moving on Solana (raw pools)
  *   GET /pulse/seeker/:wallet      whether a wallet holds a Seeker Genesis Token
  */
 
@@ -66,6 +67,13 @@ export function pulseRoutes(app: FastifyInstance, deps: PulseDeps = {}): void {
     try {
       reply.header("cache-control", "public, max-age=20");
       return { ok: true, prices: await cg.prices(mints) };
+    } catch (err) { return fail(reply, err); }
+  });
+
+  app.get("/pulse/top", async (_req, reply) => {
+    try {
+      reply.header("cache-control", "public, max-age=120");
+      return { ok: true, coins: await cg.top() };
     } catch (err) { return fail(reply, err); }
   });
 

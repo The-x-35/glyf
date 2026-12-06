@@ -238,6 +238,34 @@ export class CoinGecko {
     return out;
   }
 
+  /** The Solana ecosystem's biggest listed coins by 24h volume, with a 7-day
+   *  line each. Listed coins only (no raw pools), minus stablecoins and
+   *  wrapped or staked copies, so the list is safe to show anyone. */
+  async top(): Promise<TopCoin[]> {
+    const res = await this.get<MarketRow[]>(
+      `/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=60&page=1&sparkline=true&price_change_percentage=24h`, 120_000);
+    const copy = /wrapped|bridged|staked|liquid-staking|-sol$|^b?bsol|msol|jitosol|bnsol/i;
+    return (res ?? [])
+      .filter(c => {
+        const price = num(c.current_price);
+        if (price === null) return false;
+        if (/usd|eur|gold|paxg|xaut/i.test(c.symbol) && price > 0.9) return false;
+        if (Math.abs(price - 1) < 0.03) return false;
+        return !copy.test(c.id) && !copy.test(c.name);
+      })
+      .slice(0, 15)
+      .map(c => {
+        const line = (c.sparkline_in_7d?.price ?? []).filter((p): p is number => typeof p === "number");
+        return {
+          coinId: c.id, name: c.name, symbol: c.symbol.toUpperCase(), image: c.image ?? null,
+          priceUsd: num(c.current_price), change24h: num(c.price_change_percentage_24h),
+          volume24hUsd: num(c.total_volume),
+          // Every 6th hourly point: enough for a row's sparkline, a fraction of the bytes.
+          chart: line.filter((_, i) => i % 6 === 0 || i === line.length - 1),
+        };
+      });
+  }
+
   /** What's moving on Solana right now: the base tokens of the trending pools. */
   async trending(): Promise<TrendingToken[]> {
     const res = await this.get<TrendingResponse>(`/onchain/networks/solana/trending_pools?include=base_token&page=1`, 120_000);
@@ -263,6 +291,16 @@ export class CoinGecko {
     }
     return out;
   }
+}
+
+export interface TopCoin {
+  coinId: string; name: string; symbol: string; image: string | null;
+  priceUsd: number | null; change24h: number | null; volume24hUsd: number | null; chart: number[];
+}
+
+interface MarketRow {
+  id: string; symbol: string; name: string; image?: string; current_price?: number | null;
+  price_change_percentage_24h?: number | null; total_volume?: number | null; sparkline_in_7d?: { price?: (number | null)[] };
 }
 
 export interface TrendingToken {

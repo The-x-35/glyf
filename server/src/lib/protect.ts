@@ -47,7 +47,7 @@ export const OPEN_PATHS: readonly (string | RegExp)[] = [
   /^\/quests\/magicblock\/done\/[^/?]{1,64}$/,
   // Glyf Pulse, the Seeker app (routes/pulse.ts): public market data and
   // public onchain facts, no account involved.
-  /^\/pulse\/(health|search|prices|trending|coin\/[^/?]+|token\/[^/?]+|seeker\/[^/?]+)$/,
+  /^\/pulse\/(health|search|prices|top|trending|coin\/[^/?]+|token\/[^/?]+|seeker\/[^/?]+)$/,
 ];
 
 export function isOpen(path: string): boolean {

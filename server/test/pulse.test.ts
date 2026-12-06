@@ -30,6 +30,16 @@ const answers: Record<string, unknown> = {
   [`/simple/networks/solana/token_price/${SKR_MINT}?include_24hr_price_change=true`]: {
     data: { attributes: { token_prices: { [SKR_MINT]: "0.0076" }, h24_price_change_percentage: { [SKR_MINT]: "-2.2" } } },
   },
+  "/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=60&page=1&sparkline=true&price_change_percentage=24h": [
+    { id: "tether", symbol: "usdt", name: "Tether", current_price: 0.999 },
+    { id: "usd1-wlfi", symbol: "usd1", name: "USD1", current_price: 0.9987 },
+    { id: "solana", symbol: "sol", name: "Solana", image: "https://img/sol.png", current_price: 58.5, price_change_percentage_24h: 2.8,
+      total_volume: 3e9, sparkline_in_7d: { price: [1, 2, 3, 4, 5, 6, 7, 8] } },
+    { id: "wrapped-solana", symbol: "wsol", name: "Wrapped SOL", current_price: 58.4 },
+    { id: "bybit-staked-sol", symbol: "bbsol", name: "Bybit Staked SOL", current_price: 68.9 },
+    { id: "pax-gold", symbol: "paxg", name: "PAX Gold", current_price: 3753 },
+    { id: "seeker", symbol: "skr", name: "Seeker", current_price: 0.0076, total_volume: 2e5 },
+  ],
   "/networks/solana/trending_pools?include=base_token&page=1": {
     data: [
       { attributes: { name: "SKR / SOL", base_token_price_usd: "0.0076", price_change_percentage: { h24: "5" }, volume_usd: { h24: "1000" } },
@@ -103,6 +113,12 @@ describe("CoinGecko client", () => {
     expect(tokens).toEqual([{ mint: SKR_MINT, name: "Seeker", symbol: "SKR", image: null, priceUsd: 0.0076, change24h: 5, volume24hUsd: 1000 }]);
   });
 
+  it("lists listed Solana coins without stablecoins, gold or wrapped and staked copies", async () => {
+    const coins = await new CoinGecko({ env: {}, fetch: fakeFetch() }).top();
+    expect(coins.map(c => c.coinId)).toEqual(["solana", "seeker"]);
+    expect(coins[0]).toMatchObject({ symbol: "SOL", priceUsd: 58.5, change24h: 2.8, chart: [1, 7, 8] });
+  });
+
   it("explains risk in plain words", () => {
     const s = safetyOf({ freeze_authority: "yes", mint_authority: "no", is_honeypot: "yes", holders: { count: 120 } }, 9000);
     expect(s.flags).toEqual([
@@ -126,7 +142,7 @@ describe("/pulse routes", () => {
 
   it("are open to the Seeker app without a Glyf account", () => {
     for (const p of ["/pulse/health", "/pulse/search?q=bonk", `/pulse/token/${SKR_MINT}`, "/pulse/coin/bonk",
-      "/pulse/prices?mints=a", "/pulse/trending", `/pulse/seeker/${SKR_MINT}`]) expect(isOpen(p)).toBe(true);
+      "/pulse/prices?mints=a", "/pulse/top", "/pulse/trending", `/pulse/seeker/${SKR_MINT}`]) expect(isOpen(p)).toBe(true);
     expect(isOpen("/pulse/anything/else")).toBe(false);
   });
 
