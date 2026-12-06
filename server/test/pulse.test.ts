@@ -21,6 +21,10 @@ const answers: Record<string, unknown> = {
   [`/networks/solana/pools/${POOL}/ohlcv/hour?aggregate=1&limit=24&currency=usd&token=base`]: {
     data: { attributes: { ohlcv_list: [[3, 1, 1, 1, "0.0076", 1], [2, 1, 1, 1, "0.0075", 1], [1, 1, 1, 1, "0.0074", 1]] } },
   },
+  [`/networks/solana/pools/${POOL}/ohlcv/day?aggregate=1&limit=30&currency=usd&token=base`]: {
+    data: { attributes: { ohlcv_list: [[2, 1, 1, 1, "0.008", 1], [1, 1, 1, 1, "0.007", 1]] } },
+  },
+  "/coins/solana/market_chart?vs_currency=usd&days=1": { prices: Array.from({ length: 288 }, (_, i) => [i, 50 + i / 100]) },
   "/search?query=bonk": { coins: [{ id: "bonk", name: "Bonk", symbol: "bonk", large: "https://img/bonk.jpg", market_cap_rank: 166 }] },
   "/coins/bonk?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=true": {
     id: "bonk", name: "Bonk", symbol: "bonk", image: { large: "https://img/bonk.jpg" }, platforms: { solana: SKR_MINT },
@@ -132,6 +136,22 @@ describe("CoinGecko client", () => {
     expect(coins[0]).toMatchObject({ symbol: "SOL", priceUsd: 58.5, change24h: 2.8, chart: [1, 7, 8] });
   });
 
+  it("charts a pool's candles for a range, oldest first", async () => {
+    const cg = new CoinGecko({ env: {}, fetch: fakeFetch() });
+    expect(await cg.chart("30d", { pool: POOL })).toEqual([0.007, 0.008]);
+  });
+
+  it("charts a listed coin from its market chart: the last hour, or a thinned day", async () => {
+    const cg = new CoinGecko({ env: {}, fetch: fakeFetch() });
+    const hour = await cg.chart("1h", { coinId: "solana" });
+    expect(hour).toHaveLength(13);
+    expect(hour.at(-1)).toBeCloseTo(52.87);
+    const day = await cg.chart("1d", { coinId: "solana" });
+    expect(day.length).toBeLessThanOrEqual(62);
+    expect(day[0]).toBe(50);
+    await expect(cg.chart("1d", {})).rejects.toThrow("Nothing to chart");
+  });
+
   it("explains risk in plain words", () => {
     const s = safetyOf({ freeze_authority: "yes", mint_authority: "no", is_honeypot: "yes", holders: { count: 120 } }, 9000);
     expect(s.flags).toEqual([
@@ -155,7 +175,7 @@ describe("/pulse routes", () => {
 
   it("are open to the Seeker app without a Glyf account", () => {
     for (const p of ["/pulse/health", "/pulse/search?q=bonk", `/pulse/token/${SKR_MINT}`, "/pulse/coin/bonk",
-      "/pulse/prices?mints=a", "/pulse/top", "/pulse/trending", `/pulse/seeker/${SKR_MINT}`]) expect(isOpen(p)).toBe(true);
+      "/pulse/prices?mints=a", "/pulse/chart", "/pulse/top", "/pulse/trending", `/pulse/seeker/${SKR_MINT}`]) expect(isOpen(p)).toBe(true);
     expect(isOpen("/pulse/anything/else")).toBe(false);
   });
 
@@ -167,6 +187,8 @@ describe("/pulse routes", () => {
     expect((await app.inject(`/pulse/prices?mints=${SKR_MINT}`)).json().prices[SKR_MINT].usd).toBe(0.0076);
     expect((await app.inject(`/pulse/trending`)).json().tokens).toHaveLength(1);
     expect((await app.inject(`/pulse/seeker/${SKR_MINT}`)).json()).toEqual({ ok: true, seeker: false });
+    expect((await app.inject(`/pulse/chart?range=30d&pool=${POOL}`)).json().points).toEqual([0.007, 0.008]);
+    expect((await app.inject(`/pulse/chart?range=2y&coin=solana`)).statusCode).toBe(400);
     expect((await app.inject(`/pulse/health`)).json()).toEqual({ ok: true, plan: "public", source: "CoinGecko" });
   });
 

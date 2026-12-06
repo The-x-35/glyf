@@ -231,6 +231,31 @@ export class CoinGecko {
     };
   }
 
+  /**
+   * A price line for the card's range chips: closes oldest first. A pool's
+   * onchain candles when the token has one, else the listed coin's market chart.
+   */
+  async chart(range: ChartRange, by: { pool?: string; coinId?: string }): Promise<number[]> {
+    if (by.pool && isMint(by.pool)) {
+      const [frame, aggregate, limit] = POOL_FRAMES[range];
+      const o = await this.get<OhlcvResponse>(
+        `/onchain/networks/solana/pools/${by.pool}/ohlcv/${frame}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=base`,
+        range === "1h" ? 30_000 : 120_000);
+      return (o.data?.attributes?.ohlcv_list ?? []).map(row => num(row[4])).filter((n): n is number => n !== null).reverse();
+    }
+    if (by.coinId && /^[a-z0-9-]{1,80}$/.test(by.coinId)) {
+      const days = range === "30d" ? 30 : range === "7d" ? 7 : 1;
+      const o = await this.get<{ prices?: [number, number][] }>(
+        `/coins/${by.coinId}/market_chart?vs_currency=usd&days=${days}`, range === "1h" ? 30_000 : 120_000);
+      let pts = (o.prices ?? []).map(p => num(p[1])).filter((n): n is number => n !== null);
+      if (range === "1h") pts = pts.slice(-13);
+      // Thin long series to ~60 points: enough for a phone-width line.
+      const step = Math.max(1, Math.ceil(pts.length / 60));
+      return pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+    }
+    throw new CoinGeckoError("Nothing to chart", 400);
+  }
+
   /** Prices for up to 30 mints at once: { mint: { usd, change24h } }. */
   async prices(mints: string[]): Promise<Record<string, { usd: number; change24h: number | null }>> {
     const list = [...new Set(mints.filter(isMint))].slice(0, 30);
@@ -300,6 +325,16 @@ export class CoinGecko {
     return out;
   }
 }
+
+export type ChartRange = "1h" | "1d" | "7d" | "30d";
+export const CHART_RANGES: readonly ChartRange[] = ["1h", "1d", "7d", "30d"];
+/** GeckoTerminal candle frame, aggregate and count for each range. */
+const POOL_FRAMES: Record<ChartRange, [string, number, number]> = {
+  "1h": ["minute", 1, 60],
+  "1d": ["hour", 1, 24],
+  "7d": ["hour", 4, 42],
+  "30d": ["day", 1, 30],
+};
 
 export interface TopCoin {
   coinId: string; name: string; symbol: string; image: string | null;

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { httpRpc, type Rpc } from "../lib/cryptopay.js";
-import { CoinGecko, CoinGeckoError, isMint } from "../lib/coingecko.js";
+import { CHART_RANGES, CoinGecko, CoinGeckoError, isMint, type ChartRange } from "../lib/coingecko.js";
 import { seekerMints } from "../lib/seeker.js";
 
 /**
@@ -13,6 +13,7 @@ import { seekerMints } from "../lib/seeker.js";
  *   GET /pulse/coin/:id            a listed coin's card (CoinGecko id)
  *   GET /pulse/token/:mint         any Solana token's card, with safety
  *   GET /pulse/prices?mints=a,b    prices for a wallet's tokens (≤30)
+ *   GET /pulse/chart?range=7d&pool=…|coin=…   a price line for 1h, 1d, 7d or 30d
  *   GET /pulse/top                 the Solana ecosystem's biggest listed coins
  *   GET /pulse/trending            what's moving on Solana (raw pools)
  *   GET /pulse/seeker/:wallet      whether a wallet holds a Seeker Genesis Token
@@ -67,6 +68,16 @@ export function pulseRoutes(app: FastifyInstance, deps: PulseDeps = {}): void {
     try {
       reply.header("cache-control", "public, max-age=20");
       return { ok: true, prices: await cg.prices(mints) };
+    } catch (err) { return fail(reply, err); }
+  });
+
+  app.get("/pulse/chart", async (req, reply) => {
+    const q = req.query as { range?: string; pool?: string; coin?: string };
+    const range = (CHART_RANGES as readonly string[]).includes(q.range ?? "") ? q.range as ChartRange : null;
+    if (!range || (!q.pool && !q.coin)) return reply.code(400).send({ ok: false, error: "range and pool or coin?" });
+    try {
+      reply.header("cache-control", `public, max-age=${range === "1h" ? 30 : 120}`);
+      return { ok: true, range, points: await cg.chart(range, { pool: q.pool?.trim(), coinId: q.coin?.trim().toLowerCase() }) };
     } catch (err) { return fail(reply, err); }
   });
 
