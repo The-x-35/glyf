@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "14 October 2026";
+const UPDATED = "8 December 2026";
 const EMAIL = "arpit@tryglyf.com";
 
 export default function Privacy() {
@@ -247,6 +247,14 @@ export default function Privacy() {
           <p>
             If you join the waitlist on this website, we keep your email and where you signed up, to tell you when
             Glyf launches. Email us to be removed.
+          </p>
+
+          <h2>Website analytics</h2>
+          <p>
+            This website uses Google Analytics to count visits: which pages are opened, roughly where from, and on
+            what kind of device. It sets cookies in your browser for that. Google signals and ad personalisation are
+            turned off, and the Glyf app and keyboards don&rsquo;t use Google Analytics. You can block it with any
+            tracker blocker or Google&rsquo;s opt-out add-on.
           </p>
 
           <h2 id="delete">Deleting your account and data</h2>

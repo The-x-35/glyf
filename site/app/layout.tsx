@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import Analytics from "../components/Analytics";
 
 const inter = localFont({
   src: "../public/fonts/Inter-Variable.ttf",
@@ -55,7 +56,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: THEME }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ORGANIZATION }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
