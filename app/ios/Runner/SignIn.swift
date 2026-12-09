@@ -205,7 +205,16 @@ final class SignIn: NSObject {
 
     /// The code from Google's page, traded for tokens. An iOS client proves
     /// itself with the PKCE verifier; there is no client secret on a phone.
+    /// A dropped connection is worth one more try: after the sign-in sheet,
+    /// iOS can hand the request a connection to Google that has already gone
+    /// stale ("The network connection was lost.").
+    static func retryable(_ error: Error?) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(code)
+    }
+
     private static func exchange(code: String, clientId: String, redirect: String, verifier: String,
+                                 attempt: Int = 0,
                                  done: @escaping ([String: Any]?, String?) -> Void) {
         var request = URLRequest(url: URL(string: googleTokenURL)!)
         request.httpMethod = "POST"
@@ -221,10 +230,17 @@ final class SignIn: NSObject {
             .joined(separator: "&")
             .data(using: .utf8)
         request.timeoutInterval = 15
-        URLSession.shared.dataTask(with: request) { data, _, error in
+        // Its own session each time, so no pooled connection from an earlier
+        // try is reused.
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: request) { data, _, error in
+            session.finishTasksAndInvalidate()
             let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
-                if let json, json["access_token"] != nil || json["id_token"] != nil {
+                if json == nil, attempt == 0, retryable(error) {
+                    exchange(code: code, clientId: clientId, redirect: redirect, verifier: verifier,
+                             attempt: 1, done: done)
+                } else if let json, json["access_token"] != nil || json["id_token"] != nil {
                     done(json, nil)
                 } else if error != nil {
                     done(nil, "network")
