@@ -19,7 +19,11 @@ import 'theme_preview.dart';
 /// the way Gboard keeps "Theme" inside its own settings rather than as a
 /// destination of its own.
 class KeyboardScreen extends StatefulWidget {
-  const KeyboardScreen({super.key});
+  /// [walletFirst]: opened from the keyboard's Buy or Sell with the wallet
+  /// off, so the Money card (with the Wallet switch) leads the page.
+  const KeyboardScreen({super.key, this.walletFirst = false});
+
+  final bool walletFirst;
 
   @override
   State<KeyboardScreen> createState() => _KeyboardScreenState();
@@ -146,6 +150,11 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
         children: [
+          if (widget.walletFirst) ...[
+            _label('Money'),
+            _card([_currencyRow(), _switch('Wallet', 'walletEnabled')]),
+            const SizedBox(height: 18),
+          ],
           _label('Look'),
           _grid([
             _tile('Glyf',
@@ -212,12 +221,14 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             _switch('Haptic feedback on keypress', 'haptics'),
           ]),
           const SizedBox(height: 18),
-          _label('Money'),
           // The wallet is a feature people turn on (Arpit, 2026-10-14: "have
           // wallet as feature which we can enable from settings and not for
           // everyone"): Send, Buy and the Wallet screen appear with it.
-          _card([_currencyRow(), _switch('Wallet', 'walletEnabled')]),
-          const SizedBox(height: 18),
+          if (!widget.walletFirst) ...[
+            _label('Money'),
+            _card([_currencyRow(), _switch('Wallet', 'walletEnabled')]),
+            const SizedBox(height: 18),
+          ],
           _label('Clipboard & AI'),
           _card([
             _switch('Keep what you copy', 'clipboardHistory', fallback: true),

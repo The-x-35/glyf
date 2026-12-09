@@ -22,6 +22,7 @@ import 'wallet/flash_solana.dart';
 import 'wallet/pay_launch_screen.dart';
 import 'wallet/pay_status_screen.dart';
 import 'wallet/send_screen.dart';
+import 'wallet/wallet_link.dart';
 import 'wallet/wallet_screen.dart';
 import 'wallet/wallet_flow.dart';
 import 'onboarding/onboarding_flow.dart';
@@ -194,13 +195,20 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       // here, because signing belongs in Phantom, opened by the app.
       final path = Uri.parse(uri.queryParameters['path']!);
       final to = path.queryParameters['to'];
-      // The strip's Pay tool, with nobody to pay yet: the wallet itself.
       await WalletFlow.loadEnabled();
-      if (!WalletFlow.enabled.value) return;
-      if (to == null) {
-        _push('wallet', (_) => const WalletScreen(), replace: false);
-        return;
+      switch (walletLinkTarget(enabled: WalletFlow.enabled.value, to: to)) {
+        case WalletLinkTarget.turnOn:
+          // Buy or Sell with the wallet off: the switch that turns it on.
+          _push('keyboard', (_) => const KeyboardScreen(walletFirst: true), replace: false);
+          return;
+        case WalletLinkTarget.wallet:
+          // The strip's Pay tool, with nobody to pay yet: the wallet itself.
+          _push('wallet', (_) => const WalletScreen(), replace: false);
+          return;
+        case WalletLinkTarget.send:
+          break;
       }
+      if (to == null) return;
       // Inside the tour, Semi's payment is practised, never sent.
       final practice = DemoChat.onPracticePay;
       if (practice != null) {
