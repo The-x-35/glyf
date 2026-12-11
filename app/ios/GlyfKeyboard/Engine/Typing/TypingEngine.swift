@@ -701,6 +701,72 @@ final class TypingEngine {
         return first
     }
 
+    // MARK: Key targets
+
+    /// How likely each letter is to come next in the word being typed, for
+    /// the keys' invisible tap areas (KeyTargets): after "th", e and a are
+    /// likely and w is not. Lowercase base scalars → probability, summing to
+    /// one; nil when nothing in the dictionary starts with `typed` (a name, a
+    /// code, a typo already made), so the keys stay exactly as drawn.
+    ///
+    /// Two views, mixed half and half when the previous word has any say:
+    /// the dictionary (the commonest word under each next letter, the way the
+    /// trie stores it) and the words seen after the previous one ("I" → am,
+    /// have, was), so even a word's first letter leans the right way.
+    func nextLetterOdds(typed: String, previous: String?) -> [UInt32: Float]? {
+        let key = TypingText.key(typed)
+        guard key.unicodeScalars.allSatisfy({ $0.properties.isAlphabetic }) else { return nil }
+        let keyScalars = TypingText.scalars(key)
+
+        var words: [UInt32: Float] = [:]
+        for (trie, _) in sources() {
+            guard let node = trie.node(forKey: key) else { continue }
+            let first = trie.firstChild(node)
+            guard first != GlydTrie.none else { continue }
+            for child in first..<(first + trie.childCount(node)) {
+                let f = trie.maxProbability(child)
+                guard f > 0 else { continue }
+                let s = TypingText.base(trie.scalar(child))
+                words[s] = max(words[s] ?? 0, Self.linear(Float(f)))
+            }
+        }
+
+        var context: [UInt32: Float] = [:]
+        if let previous, !TypingText.isWebish(previous) {
+            let prevKey = TypingText.key(previous)
+            if let base, !prevKey.isEmpty, let entry = baseEntry(forKey: prevKey) {
+                let map = followers(base, entry)
+                for f in likelyFollowers where f.scalars.count > keyScalars.count
+                    && f.scalars.starts(with: keyScalars) && !personal.isBlocked(f.key) {
+                    let s = TypingText.base(f.scalars[keyScalars.count])
+                    context[s, default: 0] += Self.linear(Float(map[f.entry] ?? 0))
+                }
+            }
+            if !prevKey.isEmpty {
+                for (form, p) in personal.nextWords(after: prevKey, today: TypingText.day()) {
+                    let s = TypingText.scalars(TypingText.key(form))
+                    guard s.count > keyScalars.count, s.starts(with: keyScalars) else { continue }
+                    context[TypingText.base(s[keyScalars.count]), default: 0] += Self.linear(p)
+                }
+            }
+        }
+
+        func normalized(_ m: [UInt32: Float]) -> [UInt32: Float]? {
+            let total = m.values.reduce(0, +)
+            return total > 0 ? m.mapValues { $0 / total } : nil
+        }
+        guard let w = normalized(words) else { return nil }
+        guard let c = normalized(context) else { return w }
+        var mixed = w.mapValues { $0 * 0.5 }
+        for (s, p) in c { mixed[s, default: 0] += p * 0.5 }
+        return mixed
+    }
+
+    /// AOSP's 0–255 log scale back to a probability: f = 255 + 8.59·log2(p).
+    private static func linear(_ f: Float) -> Float {
+        Float(pow(2.0, Double((f - 255) / 8.59)))
+    }
+
     // MARK: Next word
 
     func predictions(previous: String?, beforePrevious: String? = nil, policy: Policy = .all,

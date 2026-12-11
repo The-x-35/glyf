@@ -410,6 +410,88 @@ enum KeyHit {
     }
 }
 
+/// Apple's invisible key targets (US 8,232,973, Kocienda et al.): the keys
+/// look the same, but the letter likeliest to come next quietly owns more of
+/// the glass around it, so "th" + a touch on the line between w and e types
+/// e. Glyf's take is the "anchored" kind from Microsoft Research's study of
+/// key-target resizing (Gunawardana, Paek, Meek 2010): every key keeps a
+/// core that always types it, so an unlikely letter (a name, a new word) is
+/// never out of reach and the board never feels like it is guessing.
+///
+/// Decided as a touch model times a language model. Where a finger lands is
+/// a Gaussian around the key it meant (σ = 0.45 of a key pitch, per axis in
+/// that axis's pitch); how likely each letter is comes from the typing
+/// engine (TypingEngine.nextLetterOdds). The language model's pull is capped
+/// so a border moves at most `maxShift` of a pitch toward the unlikely key,
+/// and only toward a key the model actually prefers: with no preference the
+/// board types exactly what plain geometry (KeyHit) says.
+///
+/// KeyTargets.kt is the Android twin; shared/typing/key-targets.json holds
+/// cases both test suites run.
+enum KeyTargets {
+    /// Spread of touches around the key meant, in key pitches.
+    static let sigma: Float = 0.45
+    /// How far a border may move toward the less likely key, in key pitches
+    /// (the key's core stops it at 0.25 from the centre).
+    static let maxShift: Float = 0.26
+    /// Half the core around a key's centre that always types that key.
+    static let core: Float = 0.25
+    /// The language model's weight on its log odds: a letter must be ~70x
+    /// likelier than its neighbour to take the full shift.
+    ///
+    /// Tuned on KeyTargetsSimTests (2026-12-11): everyday messages typed with
+    /// a finger scattering 0.28 of a key went from 10.3% of letters wrong to
+    /// 3.6% (words wrong 33.6% → 10.9%); at 0.22 scatter 3.0% → 0.75%. The
+    /// price is paid by words no dictionary knows (names, slang, codes):
+    /// 2.0% → 4.4% of their letters at 0.22 scatter, the same at 0.28.
+    /// Weight 0.5 helped messages less and hurt names more.
+    static let weight: Float = 0.3
+    /// Below this a letter counts as this likely (never seen next).
+    static let floor: Float = 1e-4
+
+    /// The key a touch types. `base` is plain geometry's answer (KeyHit);
+    /// `centres` are the keys' centres, `letters` each key's lowercase letter
+    /// (nil for space, shift and the rest, which never take part), in pixels
+    /// with `pitch` across a row and `rowPitch` down.
+    static func resolve(point: CGPoint, base: Int, centres: [CGPoint], letters: [UInt32?],
+                        odds: [UInt32: Float]?, pitch: CGFloat, rowPitch: CGFloat,
+                        maxShift: Float = KeyTargets.maxShift, weight: Float = KeyTargets.weight) -> Int {
+        guard let odds, pitch > 0, rowPitch > 0, base < centres.count,
+              let baseLetter = letters[base] else { return base }
+        let px = Float(point.x / pitch), py = Float(point.y / rowPitch)
+        func offset(_ i: Int) -> (Float, Float) {
+            (px - Float(centres[i].x / pitch), py - Float(centres[i].y / rowPitch))
+        }
+        // The anchor: the middle of a key is always that key.
+        let (bx, by) = offset(base)
+        if abs(bx) <= core && abs(by) <= core { return base }
+
+        let cap = maxShift / (sigma * sigma)
+        func prior(_ letter: UInt32) -> Float {
+            weight * log(max(odds[letter] ?? 0, floor))
+        }
+        let basePrior = prior(baseLetter)
+        func score(_ i: Int, _ p: Float) -> Float {
+            let (dx, dy) = offset(i)
+            return -(dx * dx + dy * dy) / (2 * sigma * sigma) + p
+        }
+        let baseScore = score(base, basePrior)
+        var best = base, bestScore = baseScore
+        for (i, letter) in letters.enumerated() where i != base {
+            guard let letter else { continue }
+            let (dx, dy) = offset(i)
+            guard dx * dx + dy * dy < 2.25 else { continue } // neighbours only
+            // Only a letter the model prefers may take the touch, and by no
+            // more than the cap.
+            let lift = prior(letter) - basePrior
+            guard lift > 0 else { continue }
+            let s = score(i, basePrior + min(lift, cap))
+            if s > bestScore { best = i; bestScore = s }
+        }
+        return best
+    }
+}
+
 /// How a key's legend is drawn where it differs from what it types:
 /// measured on Apple's keyboard (iOS 26.5 sim, 2026-11-04).
 enum KeyLegend {

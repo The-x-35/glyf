@@ -4950,6 +4950,26 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** Holds run their bindings only over the host field: never while the
      *  keys type into one of Glyf's own strips (a second strip would stack
      *  on the first), and never in a password (iOS kbBindingsLive). */
+    /** The keys' invisible tap areas lean toward the letters the dictionary
+     *  expects next (KeyTargets) — in the app's own text only: not in a
+     *  password, not in Glyf's own fields, not inside a link or an address,
+     *  and not where the field asks for no suggestions. iOS kbLetterOdds. */
+    override fun letterOdds(): Map<Int, Float>? {
+        if (!bindingsLive() || typingPolicy() and TypingEngine.SUGGESTIONS == 0) return null
+        val engine = KeyboardTyping.engine ?: return null
+        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: return null
+        if (WordContext.insideLinkOrAddress(before)) return null
+        val word = WordContext.currentWord(before)
+        val previous = WordContext.previousWord(before)
+        val cacheKey = "${previous ?: ""}\u0001$word"
+        letterOddsCache?.let { if (it.first == cacheKey) return it.second }
+        val odds = engine.nextLetterOdds(word, previous)
+        letterOddsCache = cacheKey to odds
+        return odds
+    }
+
+    private var letterOddsCache: kotlin.Pair<String, Map<Int, Float>?>? = null
+
     override fun bindingsLive(): Boolean =
         !searchActive && !barActive && !vaultEditActive && emojiBoard?.searchActive != true &&
             (featurePanel as? CalendarPanelView)?.typing == null && !isSecureField()

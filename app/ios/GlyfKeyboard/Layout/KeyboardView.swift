@@ -33,6 +33,10 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbGlideAllowed() -> Bool
     func kbGlideMoved(_ points: [GlidePoint], layout: GlideDecoder.Layout) -> String?
     func kbGlideEnded(_ points: [GlidePoint], layout: GlideDecoder.Layout)
+    /// How likely each letter is next, for the keys' invisible tap areas
+    /// (KeyTargets): `pending` is letters held down but not yet lifted, which
+    /// come before the new touch. Nil leaves the keys exactly as drawn.
+    func kbLetterOdds(pending: String) -> [UInt32: Float]?
 }
 
 /// The key grid. Owns ALL touch handling (multi-touch typing, accent slides,
@@ -52,6 +56,10 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     /// typing engine's grid (FORMAT.md "Scoring").
     private var keyPitch: CGFloat = 40
     private var rowHeight: CGFloat = 54
+    /// Each key's centre and lowercase letter (nil for every other key), for
+    /// the invisible tap areas.
+    private var keyCentres: [CGPoint] = []
+    private var keyLetters: [UInt32?] = []
 
     /// Where the last letter tap landed, relative to its key's center, in
     /// key widths. Nil for accent picks and anything not tapped on a key.
@@ -192,6 +200,13 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         unitWidth = grid.unitWidth
         rowHeight = grid.rowHeight
         for (kv, frame) in zip(keys, grid.frames) { kv.frame = frame }
+        keyCentres = keys.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        keyLetters = keys.map { kv in
+            guard mode == .letters, !kv.spec.pad, !context.isPad, let c = kv.spec.char,
+                  c.unicodeScalars.count == 1, let u = c.lowercased().unicodeScalars.first,
+                  u.properties.isAlphabetic else { return nil }
+            return TypingText.base(u.value)
+        }
         trail.frame = bounds
         glideLayout = mode == .letters && !context.isPad
             ? GlideDecoder.Layout(keys: keys.compactMap { kv in
@@ -285,6 +300,28 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             .map { keys[$0] }
     }
 
+    /// The key a NEW touch types: plain geometry, then the invisible tap
+    /// areas (KeyTargets) when it landed on a letter, so the letter likeliest
+    /// next owns a little more of the glass around it.
+    private func typedKey(at point: CGPoint) -> KeyView? {
+        guard let i = KeyHit.index(at: point, frames: keys.map(\.frame), pitch: keyPitch, area: bounds)
+        else { return nil }
+        guard i < keyLetters.count, keyLetters[i] != nil, keyCentres.count == keys.count,
+              let odds = delegate?.kbLetterOdds(pending: pendingLetters()) else { return keys[i] }
+        return keys[KeyTargets.resolve(point: point, base: i, centres: keyCentres, letters: keyLetters,
+                                       odds: odds, pitch: keyPitch, rowPitch: rowHeight)]
+    }
+
+    /// Letters whose fingers are still down: they type on lift, before the
+    /// touch landing now, so they are part of the word it continues.
+    private func pendingLetters() -> String {
+        touchStates.values
+            .filter { $0.mode == .pending && $0.key.spec.isChar }
+            .sorted { $0.startTime < $1.startTime }
+            .compactMap { $0.key.spec.char?.lowercased() }
+            .joined()
+    }
+
     /// Where a touch may wander before it stops counting as this key's.
     ///
     /// Anchored to WHERE THE FINGER LANDED as well as to the key. A touch
@@ -326,7 +363,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     /// Driving the decision directly is the only way to exercise those
     /// coordinates on a simulator.
     func debugTap(at p: CGPoint) {
-        guard let kv = key(at: p) else {
+        guard let kv = typedKey(at: p) else {
             Perf.say("DEBUGTAP (\(p.x),\(p.y)) -> NO KEY")
             return
         }
@@ -346,7 +383,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             let p = touch.location(in: self)
             // The phone pad's greyed digits and the number pad's empty
             // corner take the touch and do nothing, as on Apple's.
-            guard let kv = key(at: p), !kv.spec.disabled else { continue }
+            guard let kv = typedKey(at: p), !kv.spec.disabled else { continue }
             let st = TouchState(key: kv, start: p, time: touch.timestamp)
             touchStates[ObjectIdentifier(touch)] = st
             kv.setPressed(true)

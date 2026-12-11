@@ -1,0 +1,26 @@
+{
+  "about": "Invisible key targets (KeyTargets.swift / KeyTargets.kt). 'targets' run the touch decision on a plain QWERTY grid: rows offset 0, 0.5, 1.5 key pitches, pitch 40 px across, 54 px down. A touch lands at the centre of 'on' moved by dx key pitches across and dy row pitches down; plain geometry picks the nearest key, then the letter odds may hand it to a neighbour. 'odds' run TypingEngine.nextLetterOdds on app/dict/en.glyd.",
+  "targets": [
+    { "name": "no odds: the board is exactly as drawn", "on": "w", "dx": 0.38, "dy": 0, "odds": null, "expect": "w" },
+    { "name": "th + a touch on w's right edge types e", "on": "w", "dx": 0.38, "dy": 0, "odds": { "e": 0.5, "a": 0.2, "r": 0.05, "w": 0.001 }, "expect": "e" },
+    { "name": "a 10x preference moves the border a little: not this far", "on": "w", "dx": 0.33, "dy": 0, "odds": { "e": 0.5, "w": 0.05 }, "expect": "w" },
+    { "name": "a 10x preference moves the border a little: this far", "on": "w", "dx": 0.38, "dy": 0, "odds": { "e": 0.5, "w": 0.05 }, "expect": "e" },
+    { "name": "the strongest pull still stops at the core", "on": "w", "dx": 0.24, "dy": 0, "odds": { "e": 0.99, "w": 0.0001 }, "expect": "w" },
+    { "name": "a key's core always types it", "on": "w", "dx": 0.2, "dy": 0.2, "odds": { "e": 0.99, "w": 0.0001 }, "expect": "w" },
+    { "name": "a likely key never gives its edge away to an unlikely one", "on": "w", "dx": 0.45, "dy": 0, "odds": { "w": 0.6, "e": 0.01 }, "expect": "w" },
+    { "name": "a letter with no odds at all still loses to one that has them", "on": "r", "dx": -0.38, "dy": 0, "odds": { "e": 1.0 }, "expect": "e" },
+    { "name": "down a row: below o's corner goes to a likely l", "on": "o", "dx": 0.25, "dy": 0.4, "odds": { "l": 0.5, "o": 0.01 }, "expect": "l" },
+    { "name": "down a row, without odds it stays o", "on": "o", "dx": 0.25, "dy": 0.4, "odds": null, "expect": "o" },
+    { "name": "a small preference moves the border a little", "on": "i", "dx": 0.4, "dy": 0, "odds": { "o": 0.3, "i": 0.2 }, "expect": "i" },
+    { "name": "a strong one moves it all the way", "on": "i", "dx": 0.4, "dy": 0, "odds": { "o": 0.6, "i": 0.02 }, "expect": "o" }
+  ],
+  "odds": [
+    { "typed": "th", "previous": null, "more": "e", "less": "w" },
+    { "typed": "th", "previous": null, "more": "a", "less": "q" },
+    { "typed": "q", "previous": null, "more": "u", "less": "y" },
+    { "typed": "hel", "previous": null, "more": "l", "less": "k" },
+    { "typed": "", "previous": "I", "more": "h", "less": "j" },
+    { "typed": "", "previous": "I", "more": "a", "less": "z" },
+    { "typed": "xqzv", "previous": null, "none": true }
+  ]
+}

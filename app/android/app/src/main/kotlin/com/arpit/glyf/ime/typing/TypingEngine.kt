@@ -652,6 +652,73 @@ class TypingEngine(
         }
     }
 
+    // Key targets
+
+    /** How likely each letter is to come next in the word being typed, for
+     *  the keys' invisible tap areas (KeyTargets): after "th", e and a are
+     *  likely and w is not. Lowercase base code points → probability, summing
+     *  to one; null when nothing in the dictionary starts with [typed], so
+     *  the keys stay exactly as drawn. Half the dictionary (the commonest
+     *  word under each next letter) and half the words seen after the
+     *  previous one, when it has any say. TypingEngine.swift's twin. */
+    fun nextLetterOdds(typed: String, previous: String?): Map<Int, Float>? {
+        val key = TypingText.key(typed)
+        if (!key.codePoints().allMatch { Character.isLetter(it) }) return null
+        val keyScalars = TypingText.scalars(key)
+
+        val words = HashMap<Int, Float>()
+        for ((trie, _) in sources()) {
+            val node = trie.node(key)
+            if (node == GlydTrie.NONE) continue
+            val first = trie.firstChild(node)
+            if (first == GlydTrie.NONE) continue
+            for (child in first until first + trie.childCount(node)) {
+                val f = trie.maxProbability(child)
+                if (f <= 0) continue
+                val s = TypingText.base(trie.scalar(child))
+                words[s] = maxOf(words[s] ?: 0f, linear(f.toFloat()))
+            }
+        }
+
+        val context = HashMap<Int, Float>()
+        if (previous != null && !TypingText.isWebish(previous)) {
+            val prevKey = TypingText.key(previous)
+            val b = base
+            val entry = if (prevKey.isEmpty()) null else baseEntry(prevKey)
+            if (b != null && entry != null) {
+                val map = followers(b, entry)
+                for (f in likelyFollowers) {
+                    if (f.scalars.size <= keyScalars.size || personal.isBlocked(f.key)) continue
+                    if (!keyScalars.indices.all { f.scalars[it] == keyScalars[it] }) continue
+                    val s = TypingText.base(f.scalars[keyScalars.size])
+                    context[s] = (context[s] ?: 0f) + linear((map[f.entry] ?: 0).toFloat())
+                }
+            }
+            if (prevKey.isNotEmpty()) {
+                for ((form, p) in personal.nextWords(prevKey, TypingText.day())) {
+                    val s = TypingText.scalars(TypingText.key(form))
+                    if (s.size <= keyScalars.size || !keyScalars.indices.all { s[it] == keyScalars[it] }) continue
+                    val c = TypingText.base(s[keyScalars.size])
+                    context[c] = (context[c] ?: 0f) + linear(p)
+                }
+            }
+        }
+
+        fun normalized(m: Map<Int, Float>): Map<Int, Float>? {
+            val total = m.values.sum()
+            return if (total > 0f) m.mapValues { it.value / total } else null
+        }
+        val w = normalized(words) ?: return null
+        val c = normalized(context) ?: return w
+        val mixed = HashMap<Int, Float>()
+        for ((s, p) in w) mixed[s] = p * 0.5f
+        for ((s, p) in c) mixed[s] = (mixed[s] ?: 0f) + p * 0.5f
+        return mixed
+    }
+
+    /** AOSP's 0–255 log scale back to a probability: f = 255 + 8.59·log2(p). */
+    private fun linear(f: Float): Float = Math.pow(2.0, ((f - 255f) / 8.59f).toDouble()).toFloat()
+
     // Next word
 
     fun predictions(previous: String?, policy: Int = ALL, today: Int = TypingText.day(),

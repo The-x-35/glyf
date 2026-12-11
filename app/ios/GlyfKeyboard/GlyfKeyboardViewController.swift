@@ -159,6 +159,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
 
     // Typing: suggestions, autocorrect, next word, learning (Engine/Typing)
     private var typing: TypingEngine? { TypingStore.shared.engine }
+    /// The last letter odds asked for (kbLetterOdds), keyed by the word and the one before.
+    var letterOddsCache: (key: String, odds: [UInt32: Float]?)?
     private struct Correction {
         let original: String
         let replacement: String
@@ -2775,6 +2777,25 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
 
     // MARK: Glide typing (Arpit, 2026-10-07: "implement glide typing, like
     // glide over keyboard to type; its guesses needs to be perfect too")
+
+    /// The keys' invisible tap areas lean toward the letters the dictionary
+    /// expects next (KeyTargets) — in the host's own text only: not in a
+    /// password, not in Glyf's own fields, not inside a link or an address,
+    /// and not where the field asks for no suggestions.
+    func kbLetterOdds(pending: String) -> [UInt32: Float]? {
+        guard inlineTarget == nil, !isSecureField, typingPolicy.contains(.suggestions),
+              let typing else { return nil }
+        let before = beforeContext
+        guard !WordTracker.insideLinkOrAddress(beforeContext: before) else { return nil }
+        let word = WordTracker.currentWord(beforeContext: before) + pending
+        let previous = WordTracker.previousWord(beforeContext: before)
+        let cacheKey = "\(previous ?? "")\u{1}\(word)"
+        if let cached = letterOddsCache, cached.key == cacheKey { return cached.odds }
+        let odds = typing.nextLetterOdds(typed: word, previous: previous)
+        letterOddsCache = (cacheKey, odds)
+        return odds
+    }
+
 
     func kbGlideAllowed() -> Bool {
         inlineTarget == nil && !isSecureField && typingPolicy.contains(.suggestions)

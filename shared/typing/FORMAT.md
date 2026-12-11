@@ -271,3 +271,29 @@ are typed, their most used learned, kept or added word that starts with
 them takes the first alternative slot (`cut` → their `cutee`, ahead of
 `but` and `out`). It is offered, never applied by autocorrect, and only
 with learning on.
+
+## Key targets (invisible tap areas)
+
+Apple's trick (US 8,232,973): the keys look fixed, but the letter likeliest
+next owns more of the glass around it. `KeyTargets` (Swift + Kotlin) decides
+a touch on the letter layer as touch model × letter odds:
+
+- Plain geometry (KeyHit / keyAt) picks the key first. Only letter keys take
+  part; space, shift, delete, pads and symbols are never moved.
+- A touch within `0.25` key pitch of its key's centre (each axis in its own
+  pitch) always types that key — the anchored kind of resizing.
+- Otherwise each neighbouring letter (centre within 1.5 pitches) scores
+  `−(dx² + dy²)/(2·0.45²) + prior`, prior `= 0.3·ln(max(odds, 1e-4))`, and
+  may take the touch only when its prior is above the geometric key's, by at
+  most `0.26/0.45²` (a border moves ≤ 0.26 pitch, the core stops it at 0.25).
+- Odds: `TypingEngine.nextLetterOdds(typed, previous)` — the commonest word
+  under each next letter of the trie (base and extra, `maxProb` back to a
+  probability), half-and-half with the previous word's followers (base
+  bigrams + the person's own pairs) when it has any. Nil (no change) when
+  nothing starts with the typed letters, in passwords, Glyf's own fields,
+  links/addresses and no-suggestion fields. iOS adds letters still held down
+  (they type on lift); Android types a held key before the next finger lands.
+
+Cases: `key-targets.json` (both suites). Tuning: iOS `KeyTargetsSimTests`
+(GLYF_KEYTARGET_SIM=1): at 0.28-pitch finger scatter, letters wrong
+10.3% → 3.6% on everyday messages; names/slang 2.0% → 4.4% at 0.22 scatter.

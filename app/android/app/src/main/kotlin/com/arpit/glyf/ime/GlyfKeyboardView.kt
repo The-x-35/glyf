@@ -65,6 +65,11 @@ class GlyfKeyboardView(
         fun glideAllowed(): Boolean = false
         fun onGlideMoved(points: List<GlidePoint>, layout: GlideDecoder.Layout): String? = null
         fun onGlideEnded(points: List<GlidePoint>, layout: GlideDecoder.Layout) {}
+        /** How likely each letter is next, for the keys' invisible tap areas
+         *  (KeyTargets); null leaves the keys exactly as drawn. iOS
+         *  kbLetterOdds. A held key always types before a new finger lands
+         *  ([handOver]), so the word is complete when this is asked. */
+        fun letterOdds(): Map<Int, Float>? = null
     }
 
     /** The key the app's tour is waiting for; drawn with a pulsing ring. */
@@ -1216,8 +1221,27 @@ class GlyfKeyboardView(
         return true
     }
 
+    /** The key a NEW touch types: plain geometry ([keyAt]), then the
+     *  invisible tap areas (KeyTargets) when it landed on a letter, so the
+     *  letter likeliest next owns a little more of the glass around it. */
+    private fun typedKeyAt(x: Float, y: Float): Pair<Key, RectF>? {
+        val hit = keyAt(x, y) ?: return null
+        if (mode != Mode.LETTERS || kContext.isPad) return hit
+        val keys = placed()
+        val letters = Array(keys.size) { i ->
+            val c = keys[i].first.char?.singleOrNull()?.lowercaseChar()
+            if (c != null && c.isLetter() && !keys[i].first.pad) com.arpit.glyf.ime.typing.TypingText.base(c.code) else null
+        }
+        val base = keys.indexOfFirst { it === hit }
+        if (base < 0 || letters[base] == null) return hit
+        val odds = listener.letterOdds() ?: return hit
+        val xs = FloatArray(keys.size) { keys[it].second.centerX() }
+        val ys = FloatArray(keys.size) { keys[it].second.centerY() }
+        return keys[KeyTargets.resolve(x, y, base, xs, ys, letters, odds, keyPitchPx, rowPitchPx)]
+    }
+
     private fun touchDown(x: Float, y: Float, time: Long) {
-        val (key, rect) = keyAt(x, y) ?: return
+        val (key, rect) = typedKeyAt(x, y) ?: return
         // A greyed key (the number pad's empty corner, the digits behind the
         // phone pad's symbols) takes no touch at all.
         if (key.disabled) return
