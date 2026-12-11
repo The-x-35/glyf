@@ -15,7 +15,8 @@ class PhraseMemory {
     val entries = LinkedHashMap<String, Entry>()
 
     companion object {
-        const val TIMES_BEFORE_OFFERED = 3
+        /** Sent once, offered from the next time (review, 2026-12-11). */
+        const val TIMES_BEFORE_OFFERED = 1
         const val KEEP_DAYS = 60
         const val MOST = 300
 
@@ -24,7 +25,7 @@ class PhraseMemory {
 
         fun worthKeeping(s: String): Boolean {
             val t = s.trim()
-            if (t.length < 15 || t.length > 140 || t.split(" ").filter { it.isNotEmpty() }.size < 4) return false
+            if (t.length < 8 || t.length > 140 || t.split(" ").filter { it.isNotEmpty() }.size < 3) return false
             if (Regex("""\d{4,}|https?://|www\.|@[\w-]+\.\w""").containsMatchIn(t)) return false
             return com.arpit.glyf.store.SecretScanner.scan(t) == null
         }

@@ -18,7 +18,9 @@ struct PhraseMemory: Codable, Equatable {
 
     var entries: [String: Entry] = [:]
 
-    static let timesBeforeOffered = 3
+    /// Sent once, offered from the next time (review, 2026-12-11); the most
+    /// sent, then the most recent, wins.
+    static let timesBeforeOffered = 1
     static let keepDays = 60
     static let most = 300
 
@@ -30,12 +32,12 @@ struct PhraseMemory: Codable, Equatable {
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?…")))
     }
 
-    /// A sentence worth remembering: four words or more, 15 to 140
-    /// characters, no long numbers (codes, phones, cards), no links or
+    /// A sentence worth remembering: three words or more ("on my way"), 8 to
+    /// 140 characters, no long numbers (codes, phones, cards), no links or
     /// addresses, nothing the secret scanner flags.
     static func worthKeeping(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard t.count >= 15, t.count <= 140, t.split(separator: " ").count >= 4 else { return false }
+        guard t.count >= 8, t.count <= 140, t.split(separator: " ").count >= 3 else { return false }
         if t.range(of: #"\d{4,}|https?://|www\.|@[\w-]+\.\w"#, options: .regularExpression) != nil { return false }
         return SecretScanner.scan(t) == .clean
     }

@@ -263,6 +263,27 @@ final class TypingEngineTests: XCTestCase {
         XCTAssertEqual(TypingText.matchCase(typed: "pune", form: "Pune"), "Pune")
     }
 
+    /// Typed once, offered from the next time; a once-typed word is not yet
+    /// safe from autocorrect (review, 2026-12-11), and the more used of two
+    /// remembered words comes first.
+    func testOnceTypedWordsAreOfferedNextTime() {
+        var lexicon = PersonalLexicon()
+        XCTAssertNil(lexicon.completion(prefix: "cut", today: today))
+        lexicon.commit("cutee", previous: nil, today: today)
+        XCTAssertTrue(lexicon.isRemembered("cutee"))
+        XCTAssertFalse(lexicon.isKnown("cutee"), "autocorrect waits for the second time")
+        XCTAssertEqual(lexicon.completion(prefix: "cut", today: today), "cutee")
+        lexicon.commit("cutesy", previous: nil, today: today)
+        lexicon.commit("cutesy", previous: nil, today: today)
+        XCTAssertEqual(lexicon.completion(prefix: "cut", today: today), "cutesy", "used more, offered first")
+        // A pair typed once is a prediction next time.
+        lexicon.commit("chai", previous: nil, today: today)
+        lexicon.commit("pe", previous: "chai", today: today)
+        XCTAssertEqual(lexicon.nextWords(after: "chai", today: today).first?.form, "pe")
+        lexicon.forget("cutee")
+        XCTAssertFalse(lexicon.isRemembered("cutee"))
+    }
+
     func testLearningAndForgetting() {
         var lexicon = PersonalLexicon()
         lexicon.commit("glyf", previous: nil, today: today)

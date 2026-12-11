@@ -1074,7 +1074,7 @@
    }
   },
   {
-   "name": "a word typed once is not theirs yet",
+   "name": "a word typed once is offered from the next time (review, 2026-12-11)",
    "typed": "cut",
    "previous": "so",
    "state": {
@@ -1086,9 +1086,7 @@
     ]
    },
    "expect": {
-    "alternativesExclude": [
-     "cutee"
-    ]
+    "alternativesFirst": "cutee"
    }
   },
   {

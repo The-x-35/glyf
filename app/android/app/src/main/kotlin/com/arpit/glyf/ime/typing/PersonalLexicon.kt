@@ -104,6 +104,13 @@ class PersonalLexicon {
         return w.total >= 2 || w.kept > 0 || w.added
     }
 
+    /** Typed even once: offered in the strip from the next time (a review,
+     *  2026-12-11); autocorrect still waits for [isKnown]. PersonalLexicon.swift's twin. */
+    fun isRemembered(key: String): Boolean {
+        val w = words[key] ?: return false
+        return w.total >= 1 || w.kept > 0 || w.added
+    }
+
     fun isBlocked(key: String): Boolean = key in blocked
 
     fun isRejected(typed: String, correction: String): Boolean =
@@ -152,7 +159,7 @@ class PersonalLexicon {
     /** The word this person uses most that starts with what is being typed
      *  (and is longer): "cut" → their "cutee". PersonalLexicon.swift's twin. */
     fun completion(prefix: String, today: Int): String? = words.entries
-        .filter { (k, _) -> k.length > prefix.length && k.startsWith(prefix) && isKnown(k) && k !in blocked }
+        .filter { (k, _) -> k.length > prefix.length && k.startsWith(prefix) && isRemembered(k) && k !in blocked }
         .maxByOrNull { (_, w) -> decayed(w.commits, w.day, today) + w.kept + (if (w.added) 2.0 else 0.0) }
         ?.value?.form
 

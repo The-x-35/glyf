@@ -257,6 +257,23 @@ class TypingEngineTest {
         assertEquals("Pune", TypingText.matchCase("pune", "Pune"))
     }
 
+    /** TypingEngineTests.testOnceTypedWordsAreOfferedNextTime on iOS. */
+    @Test fun onceTypedWordsAreOfferedNextTime() {
+        val lexicon = PersonalLexicon()
+        assertNull(lexicon.completion("cut", today))
+        lexicon.commit("cutee", null, today)
+        assertTrue(lexicon.isRemembered("cutee"))
+        assertFalse(lexicon.isKnown("cutee"))
+        assertEquals("cutee", lexicon.completion("cut", today))
+        repeat(2) { lexicon.commit("cutesy", null, today) }
+        assertEquals("cutesy", lexicon.completion("cut", today))
+        lexicon.commit("chai", null, today)
+        lexicon.commit("pe", "chai", today)
+        assertEquals("pe", lexicon.nextWords("chai", today).firstOrNull()?.first)
+        lexicon.forget("cutee")
+        assertFalse(lexicon.isRemembered("cutee"))
+    }
+
     @Test fun learningAndForgetting() {
         val lexicon = PersonalLexicon()
         lexicon.commit("glyf", null, today)

@@ -1586,10 +1586,21 @@ final class GlyfEngineTests: XCTestCase {
     func testRepeatedSentencesAreOfferedBack() {
         var m = PhraseMemory()
         let day = 20_000
-        for _ in 0..<2 { m.record("On my way, be there in 10!", today: day) }
-        XCTAssertNil(m.completion(after: "on my ", today: day), "twice is not yet a habit")
+        XCTAssertNil(m.completion(after: "on my ", today: day), "nothing sent yet")
+        // Sent once, offered from the next time (review, 2026-12-11).
+        m.record("On my way, be there in 10!", today: day)
+        XCTAssertEqual(m.completion(after: "On my ", today: day), "way, be there in 10!")
         m.record("on my way, be there in 10", today: day)
         XCTAssertEqual(m.completion(after: "On my ", today: day), "way, be there in 10")
+        // The one sent most wins over the one sent last.
+        m.record("On my way home now", today: day)
+        XCTAssertEqual(m.nextWord(after: "On my way ", today: day), "be")
+        m.record("On my way home now", today: day)
+        m.record("On my way home now", today: day)
+        XCTAssertEqual(m.nextWord(after: "On my way ", today: day), "home")
+        var three = PhraseMemory()
+        three.record("on my way", today: day)
+        XCTAssertEqual(three.nextWord(after: "On my ", today: day), "way", "three words are a phrase")
         XCTAssertEqual(m.completion(after: "ok. On my way, ", today: day), "be there in 10")
         XCTAssertNil(m.completion(after: "On my wa", today: day), "only at a word's end")
         XCTAssertNil(m.completion(after: "On ", today: day), "two words first")
@@ -1597,7 +1608,6 @@ final class GlyfEngineTests: XCTestCase {
         // The strip offers it a word at a time, never as a phrase.
         XCTAssertEqual(m.nextWord(after: "On my ", today: day), "way")
         XCTAssertEqual(m.nextWord(after: "On my way, be there in ", today: day), "10")
-        XCTAssertNil(m.nextWord(after: "On my way, be there in 10 ", today: day), "nothing left")
         XCTAssertNil(m.nextWord(after: "On my wa", today: day))
         // Never kept: codes, links, short lines.
         var n = PhraseMemory()

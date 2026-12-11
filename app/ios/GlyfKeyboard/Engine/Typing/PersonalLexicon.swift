@@ -95,6 +95,15 @@ struct PersonalLexicon: Equatable {
         return w.total >= 2 || w.kept > 0 || w.added
     }
 
+    /// Typed even once: offered in the strip from the next time (a review,
+    /// 2026-12-11: "the keyboard doesn't remember words and phrases ... even
+    /// if he typed that once recommend from next time"). Autocorrect still
+    /// waits for `isKnown`, so a typo sent once doesn't become a word.
+    func isRemembered(_ key: String) -> Bool {
+        guard let w = words[key] else { return false }
+        return w.total >= 1 || w.kept > 0 || w.added
+    }
+
     func isBlocked(_ key: String) -> Bool { blocked.contains(key) }
 
     func isRejected(typed: String, correction: String) -> Bool {
@@ -139,7 +148,7 @@ struct PersonalLexicon: Equatable {
     /// The word this person uses most that starts with what is being typed
     /// (and is longer): "cut" → their "cutee". PersonalLexicon.kt's twin.
     func completion(prefix: String, today: Int) -> String? {
-        words.filter { k, _ in k.count > prefix.count && k.hasPrefix(prefix) && isKnown(k) && !blocked.contains(k) }
+        words.filter { k, _ in k.count > prefix.count && k.hasPrefix(prefix) && isRemembered(k) && !blocked.contains(k) }
             .max { a, b in
                 func weight(_ w: Word) -> Double { decayed(w.commits, from: w.day, to: today) + Double(w.kept) + (w.added ? 2 : 0) }
                 return weight(a.value) < weight(b.value)
