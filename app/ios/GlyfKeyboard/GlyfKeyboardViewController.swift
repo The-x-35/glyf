@@ -609,6 +609,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
             [weak self] _ in
             guard let self else { return }
             self.runDebugVaultTool()
+            self.runDebugType()
             guard let d = AppGroupStore.readJSON(name: "debug-tap.json"),
                   let seq = d["seq"] as? Int, seq != self.lastDebugTapSeq,
                   let x = d["x"] as? Double, let y = d["y"] as? Double else { return }
@@ -616,6 +617,33 @@ final class GlyfKeyboardViewController: UIInputViewController {
             // Consume it: a left-behind point replays on every appearance.
             AppGroupStore.writeJSON(["seq": seq, "done": true], name: "debug-tap.json")
             self.keyboardView.debugTap(at: CGPoint(x: x, y: y))
+        }
+    }
+
+    private var lastDebugTypeSeq = -1
+
+    /// Types scripted text through the real keys, from debug-type.json
+    /// {seq, text, dx}: each letter is a tap on its key (moved dx key
+    /// pitches, to land near an edge), so tap areas, autocorrect, learning
+    /// and the strip all run as for a finger; a space is the space bar and
+    /// anything else goes in as typed. DEBUG only.
+    private func runDebugType() {
+        guard let d = AppGroupStore.readJSON(name: "debug-type.json"),
+              let seq = d["seq"] as? Int, seq != lastDebugTypeSeq, let text = d["text"] as? String else { return }
+        lastDebugTypeSeq = seq
+        AppGroupStore.writeJSON(["seq": seq, "done": true], name: "debug-type.json")
+        let dx = CGFloat(d["dx"] as? Double ?? 0)
+        for (i, ch) in text.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18 * Double(i)) { [weak self] in
+                guard let self else { return }
+                if ch == " " {
+                    self.kbSpaceTapped()
+                } else if ch.isLetter, let p = self.keyboardView.debugPoint(forChar: String(ch), dx: dx) {
+                    self.keyboardView.debugTap(at: p)
+                } else {
+                    self.kbInsert(String(ch))
+                }
+            }
         }
     }
 

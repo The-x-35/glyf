@@ -354,6 +354,13 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     }
 
 #if DEBUG
+    /// Debug only: where the key that types `char` sits, moved `dx` key
+    /// pitches across (for typing scripted text through the real decision).
+    func debugPoint(forChar char: String, dx: CGFloat = 0) -> CGPoint? {
+        guard let kv = keys.first(where: { $0.spec.char?.lowercased() == char.lowercased() }) else { return nil }
+        return CGPoint(x: kv.frame.midX + dx * keyPitch, y: kv.frame.midY)
+    }
+
     /// Debug only: runs the real touch decision at a point, including the
     /// small drift every finger makes between down and up.
     ///
