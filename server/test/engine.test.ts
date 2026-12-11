@@ -14,6 +14,18 @@ describe("registry (§10.9)", () => {
     }
   });
 
+  it("dictation.clean fixes grammar and keeps only self-corrections (voice's default style, 2026-12-11)", () => {
+    const def = loadRegistry().get("dictation.clean")!;
+    const step = def.steps[0] as { prompt: string };
+    expect(def.version).toBeGreaterThanOrEqual(2);
+    expect(step.prompt).toMatch(/grammar/i);
+    expect(step.prompt).toMatch(/no wait/);
+    expect(step.prompt).toMatch(/actually make it/);
+    expect(step.prompt).toMatch(/filler/i);
+    expect(step.prompt).toMatch(/Do not add, answer, summarize/);
+    expect(step.prompt).toContain("{{input}}");
+  });
+
   it("rejects a def without discloses", () => {
     const bad = {
       id: "x", version: 1, name: "x", input: "field",

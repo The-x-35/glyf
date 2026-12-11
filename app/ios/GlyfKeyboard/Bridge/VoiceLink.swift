@@ -260,7 +260,10 @@ enum VoiceLink {
     enum Style: String, CaseIterable, Codable {
         case asSpoken, clean, formal, casual, excited
 
-        static let standard: Style = .asSpoken
+        /// Clean unless picked otherwise (Arpit, 2026-12-11: "make clean the
+        /// default and add grammar fixes"): fillers out, grammar and
+        /// punctuation fixed, self-corrections kept to what was settled on.
+        static let standard: Style = .clean
 
         /// The pill's word.
         var title: String {

@@ -296,8 +296,9 @@ final class VoiceLinkTests: XCTestCase {
     }
 
     func testStyleIsRememberedAndDefaultsToAsSpoken() {
-        XCTAssertEqual(VoiceLink.Style.from(nil), .asSpoken)
-        XCTAssertEqual(VoiceLink.Style.from("nonsense"), .asSpoken)
+        XCTAssertEqual(VoiceLink.Style.from(nil), .clean, "Clean is the default (2026-12-11)")
+        XCTAssertEqual(VoiceLink.Style.from("nonsense"), .clean)
+        XCTAssertEqual(VoiceLink.Style.from("asSpoken"), .asSpoken, "a pick of As spoken stays")
         XCTAssertEqual(VoiceLink.Style.from("formal"), .formal)
         XCTAssertNil(GlyfSettings().voiceStyle, "a new install is As spoken")
         var s = GlyfSettings()

@@ -1164,6 +1164,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         voiceRaw = null
         updateSuggestions()
         syncAutoShift()
+        // Clean is the default (Arpit, 2026-12-11: "make clean the default
+        // and add grammar fixes"): the words are polished at once, the chip
+        // then offers Undo. Off with voiceClean = false.
+        if (voiceSpan != null && settings.optBoolean("voiceClean", true)) polishVoice()
     }
 
     // MARK: Polish, after voice typing (the server's dictation.clean glyf)

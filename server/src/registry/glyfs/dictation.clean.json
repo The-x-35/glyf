@@ -1,20 +1,29 @@
 {
   "id": "dictation.clean",
-  "version": 1,
+  "version": 2,
   "name": "Clean dictation",
   "icon": "waveform",
   "input": "none",
-  "requires": { "fullAccess": false, "connectors": [], "wallet": false },
-  "discloses": ["your dictated transcript"],
+  "requires": {
+    "fullAccess": false,
+    "connectors": [],
+    "wallet": false
+  },
+  "discloses": [
+    "your dictated transcript"
+  ],
   "vars": {},
   "steps": [
     {
       "id": "s1",
       "type": "llm",
       "model": "fast",
-      "prompt": "[[clean]]\nThis is a raw speech-to-text transcript. Clean it up: remove filler words (um, uh, like, you know, I mean), fix punctuation, casing, and obvious mis-transcriptions. Keep the speaker's language, meaning, tone, and wording otherwise. Reply with ONLY the cleaned text.\n\nTranscript:\n{{input}}",
+      "prompt": "[[clean]]\nThis is a raw speech-to-text transcript of someone dictating a message. Write the text they meant to type:\n- Remove filler words and false starts (um, uh, er, like, you know, I mean, sort of, so yeah).\n- When they correct themselves, keep only what they settled on and drop the change of mind: \"meet at 5 no wait 6\" → \"meet at 6\"; \"let's do Tuesday actually make it Wednesday\" → \"let's do Wednesday\"; \"I'll call, scratch that, I'll text\" → \"I'll text\".\n- Fix grammar, punctuation, capitalization and obvious mis-transcriptions (wrong homophones, split or merged words).\n- Spoken punctuation becomes the mark: \"comma\", \"period\" or \"full stop\", \"question mark\", \"exclamation mark\", \"new line\".\n- Keep their language (including mixed languages), words, meaning and tone. Do not add, answer, summarize or reword beyond these fixes.\nReply with ONLY the cleaned text.\n\nTranscript:\n{{input}}",
       "out": "final"
     }
   ],
-  "output": { "mode": "preview", "from": "final" }
+  "output": {
+    "mode": "preview",
+    "from": "final"
+  }
 }
