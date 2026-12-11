@@ -1,3 +1,5 @@
+import Speech
+import AVFoundation
 import UIKit
 import os.log
 
@@ -144,6 +146,14 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var voiceNoticeClose: DispatchWorkItem?
     /// Set while a style runs: puts the words in (the rewrite, or nil for as said).
     private var voicePendingInsert: ((String?) -> Void)?
+    /// Voice heard in place by the keyboard's own microphone (KeyboardVoice),
+    /// and whether an utterance is going through it now.
+    private var localVoice: KeyboardVoice?
+    private var localVoiceActive = false
+    private var localVoiceFinishing = false
+    /// The keyboard's microphone failed to open once in this process
+    /// (Lockdown Mode, say): the mic opens Glyf instead from then on.
+    private static var inKeyboardVoiceBroken = false
     /// §6.13 R — transient overlay over the keys, not a Surface.
     private var tonesPopup: TonesPopup?
     /// §6.15: did the user act on the bar's result (Replace/Insert/Copy)?
@@ -4040,8 +4050,22 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             KeyboardToast.show(in: content, text: "No voice typing in a password field")
             return
         }
+        if localVoiceActive {
+            voiceDone()
+            return
+        }
         observeVoice()
         voiceRun += 1
+        // Heard here when it can be: no trip into Glyf and no microphone left
+        // on between utterances (Arpit, 2026-12-11). Until the permissions
+        // are granted, or when the keyboard's microphone can't open, the mic
+        // opens Glyf as before.
+        log.log("GLYF_VOICE route mic=\(AVAudioApplication.shared.recordPermission.rawValue) speech=\(SFSpeechRecognizer.authorizationStatus().rawValue) ready=\(KeyboardVoice.recognizerReady) broken=\(Self.inKeyboardVoiceBroken)")
+        if VoiceLink.hearsInKeyboard(fullAccess: hasFullAccess, broken: Self.inKeyboardVoiceBroken,
+                                     permitted: KeyboardVoice.permitted, recognizerReady: KeyboardVoice.recognizerReady) {
+            startLocalVoice()
+            return
+        }
         let state = VoiceLink.readState()
         switch VoiceLink.tapAction(state: state, now: voiceNow, fullAccess: hasFullAccess) {
         case .needsFullAccess:
@@ -4067,11 +4091,59 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         }
     }
 
+    /// The keyboard's own microphone takes this utterance (KeyboardVoice).
+    private func startLocalVoice() {
+        let u = UUID().uuidString
+        let voice = localVoice ?? KeyboardVoice()
+        if localVoice == nil {
+            voice.attach(to: view)
+            localVoice = voice
+        }
+        let run = voiceRun
+        localVoiceActive = true
+        localVoiceFinishing = false
+        showVoicePanel(u, .listening(""))
+        log.log("GLYF_VOICE in-keyboard start")
+        voice.onPartial = { [weak self] words in
+            guard let self, self.localVoiceActive, run == self.voiceRun else { return }
+            self.voicePanel?.show(self.localVoiceFinishing ? .finishing(words) : .listening(words))
+        }
+        voice.onLevel = { [weak self] level in
+            guard let self, self.localVoiceActive, !self.localVoiceFinishing else { return }
+            self.voicePanel?.setLevel(level)
+        }
+        voice.onFinal = { [weak self] text in
+            guard let self, self.localVoiceActive, run == self.voiceRun else { return }
+            self.localVoiceActive = false
+            self.voiceDeliver(text, utterance: u)
+        }
+        voice.onFailed = { [weak self] reason, fallBack in
+            guard let self, self.localVoiceActive, run == self.voiceRun else { return }
+            self.localVoiceActive = false
+            if fallBack {
+                self.log.error("GLYF_VOICE in-keyboard failed (\(reason, privacy: .public)), opening Glyf")
+                Self.inKeyboardVoiceBroken = true
+                self.closeVoicePanel(animated: false)
+                self.voiceTapped()
+            } else {
+                self.showVoicePanel(nil, .notice(reason))
+            }
+        }
+        voice.start()
+    }
+
     /// ✓: stop listening; the words go in when the app has the last of them.
     /// ✓ again while a style is rewriting them: in as they were said.
     private func voiceDone() {
         if case .polishing = voicePanel?.mode {
             voicePendingInsert?(nil)
+            return
+        }
+        if localVoiceActive {
+            localVoiceFinishing = true
+            if case .listening(let words) = voicePanel?.mode { voicePanel?.show(.finishing(words)) }
+            voicePanel?.setLevel(0)
+            localVoice?.finish()
             return
         }
         let s = VoiceLink.readState()
@@ -4084,7 +4156,10 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
     private func voiceCancel() {
         voiceRun += 1
         voicePendingInsert = nil
-        if let mode = voicePanel?.mode {
+        if localVoiceActive {
+            localVoiceActive = false
+            localVoice?.cancel()
+        } else if let mode = voicePanel?.mode {
             switch mode {
             case .listening, .finishing, .opening:
                 VoiceLink.send(.init(id: UUID().uuidString, verb: .cancel, at: voiceNow, utterance: voiceUtterance))
@@ -4255,6 +4330,8 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         // line is shown where nobody sees it; the next appearance catches up.
         guard voiceVisible else { return }
         if case .polishing = voicePanel?.mode { return }
+        // The keyboard is hearing this one itself: the app's file has no say.
+        if localVoiceActive { return }
         let s = VoiceLink.readState()
         let now = voiceNow
         if let d = VoiceLink.deliverable(s, taken: VoiceLink.readTaken(), now: now) {

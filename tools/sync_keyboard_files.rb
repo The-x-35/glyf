@@ -57,6 +57,7 @@ TEST_SHARED = %w[
   Bridge/IntentStore.swift
   Bridge/VoiceLink.swift
   Bridge/Contracts.generated.swift
+  Engine/WebAudioCapture.swift
 ].freeze
 
 # Shared implementations compiled into the Runner APP as well (§4 bridge).
@@ -65,6 +66,7 @@ RUNNER_SHARED = %w[
   Bridge/GoogleAccess.swift
   Bridge/IntentStore.swift
   Bridge/VoiceLink.swift
+  Bridge/VoiceRecognizers.swift
   Surfaces/VoiceRibbon.swift
   Engine/SecretScanner.swift
   Engine/VaultStore.swift

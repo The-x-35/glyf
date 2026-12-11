@@ -210,6 +210,15 @@ enum VoiceLink {
         case stop
     }
 
+    /// Whether the keyboard hears a mic tap itself (KeyboardVoice: its own
+    /// microphone through WebKit, no trip into Glyf) instead of opening the
+    /// app: only with Full Access, the microphone and speech granted (the
+    /// app asks for them, so the first tap opens it), a recognizer ready on
+    /// the phone, and the keyboard's microphone not already failed here.
+    static func hearsInKeyboard(fullAccess: Bool, broken: Bool, permitted: Bool, recognizerReady: Bool) -> Bool {
+        fullAccess && !broken && permitted && recognizerReady
+    }
+
     /// What a tap on the mic does. While anything is being heard — this
     /// keyboard's utterance or one the app began when the mic opened it —
     /// the tap ends it.
