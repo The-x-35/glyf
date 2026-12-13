@@ -258,6 +258,10 @@ final class KeyView: UIControl {
     /// continuous corner, and even an alpha mask of Apple's coverage, land
     /// 1-7 levels off at the edge. Pressed, dark, themed or not white: the
     /// usual rounded corner.
+    /// Apple's face drawn without a corner table (KeyLetterFace's
+    /// `cornerRadius` boards): its icons and glyphs still apply.
+    private var faceExact = false
+
     private func applyExactCorners() {
         let scale = window?.screen.scale ?? UIScreen.main.scale
         let w = Int((bounds.width * scale).rounded()), h = Int((bounds.height * scale).rounded())
@@ -275,6 +279,18 @@ final class KeyView: UIControl {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        faceExact = false
+        // A board that keeps its corner as a radius (the Duo opened): Apple's
+        // radius, and its glyph and icon pixels still go on top.
+        if appleFill, Glass.skin == nil, Glass.iOS27Keys, scale == 3, !spec.pad,
+           let r = KeyLetterFace.board(screenWidth: superview?.bounds.width ?? 0)?.cornerRadius {
+            cornerPatch.isHidden = true
+            layer.cornerRadius = r
+            layer.cornerCurve = .continuous
+            layer.backgroundColor = backgroundColor?.cgColor
+            faceExact = true
+            return
+        }
         guard appleFill, Glass.skin == nil, Glass.iOS27Keys, scale == 3, !spec.pad,
               let patch = AppleKeyCorner.patch(widthPx: w, heightPx: h, dark: Glass.isDark,
                                                duo: KeyLetterFace.board(screenWidth: window?.screen.bounds.width ?? 0)?.screenWidth == 466) else {
@@ -325,7 +341,7 @@ final class KeyView: UIControl {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        guard !cornerPatch.isHidden, let name = appleIconName,
+        guard !cornerPatch.isHidden || faceExact, let name = appleIconName,
               let image = AppleKeyIcon.image(Glass.isDark ? "dark-" + name : name, width: w, height: h) else {
             if !iconPatch.isHidden {
                 iconPatch.isHidden = true

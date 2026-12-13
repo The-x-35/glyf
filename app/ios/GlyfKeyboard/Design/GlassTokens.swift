@@ -49,7 +49,8 @@ enum KeyMetrics {
     /// Column pitch: one letter plus one gap.
     static func pitch(width: CGFloat) -> CGFloat { keyWidth(width: width) + hGap }
     static func rowPitch(width: CGFloat) -> CGFloat {
-        width >= wideClassWidth ? 56 : 54
+        if rowsOnBottomEdge, let p = KeyLetterFace.board(screenWidth: width)?.rowPitch { return p }
+        return width >= wideClassWidth ? 56 : 54
     }
     /// The key region: four rows, 216pt on standard phones and 224 on the
     /// wide class — the same numbers the system keyboard uses.
@@ -946,6 +947,19 @@ enum KeyLetterFace {
         let rowLift: CGFloat
         let letterX: [Character: Int]
         let symbolX: [String: Int]
+        /// Where a board isn't the phone geometry scaled (the iPhone Duo's
+        /// inner screen): its own gap, row pitch and row gap, the board
+        /// centred, and the bottom row's 123/globe/emoji/mic and return
+        /// widths in letter pitches.
+        var hGap: CGFloat? = nil
+        var rowPitch: CGFloat? = nil
+        var rowGap: CGFloat? = nil
+        /// The globe row's widths in letter pitches, key by key (space -1).
+        var bottomUnits: [CGFloat]? = nil
+        /// A plain corner radius where Apple's corners can't be one pixel
+        /// table (the inner screen's keys sit on sub-pixel positions, each
+        /// corner rendered a little differently).
+        var cornerRadius: CGFloat? = nil
     }
     static let boards: [AppleBoard] = [
         // 6.3-inch: iPhone 18 Pro, 17 (402pt).
@@ -976,12 +990,24 @@ enum KeyLetterFace {
         // "glyph-…" overlays) and need no origins here.
         AppleBoard(screenWidth: 466, keyWidth: 39.9, wideKeyWidth: 175.0 / 3, sideKeyWidth: 161.5 / 3,
                    baselineShift: 3, rowLift: 7, letterX: [:], symbolX: [:]),
+        // iPhone Duo, opened (951pt screen; iOS hosts the keyboard in a
+        // centred 800.67pt window). Apple's own board there: 69.11pt keys on
+        // a 79.11 pitch, rows 51.78 apart and 38.78 tall, 12pt corners, the
+        // board centred, 3.89pt above the view's bottom; 123/globe/emoji/mic
+        // 64, 64, 63.67, space, 63.67 and 101pt. Letters and icons are its
+        // pixels.
+        AppleBoard(screenWidth: 800.67, keyWidth: 207.33 / 3, wideKeyWidth: 302.67 / 3, sideKeyWidth: 278.0 / 3,
+                   baselineShift: 0, rowLift: 3.89, letterX: [:], symbolX: [:],
+                   hGap: 10, rowPitch: 155.33 / 3, rowGap: 39.0 / 3,
+                   bottomUnits: [74 / pitch801, 74 / pitch801, 73.667 / pitch801, -1, 73.667 / pitch801, 111 / pitch801],
+                   cornerRadius: 12),
     ]
+    private static let pitch801: CGFloat = 237.33 / 3
     static func board(keyWidth w: CGFloat) -> AppleBoard? {
         boards.first { abs($0.keyWidth - w) < 0.35 }
     }
     static func board(screenWidth w: CGFloat) -> AppleBoard? {
-        boards.first { abs($0.screenWidth - w) < 0.5 }
+        boards.first { abs($0.screenWidth - w) < 1 }
     }
     /// Where Apple draws `text` in a key `keyWidth` wide: the glyph origin
     /// and baseline in pixels from the key's first full pixel column and

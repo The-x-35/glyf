@@ -39,6 +39,10 @@ struct KeySpec: Equatable {
     /// Greyed and inert: the digits under the phone pad's symbols page, and
     /// the number pad's empty corner.
     var disabled: Bool = false
+    /// The globe row's 123, globe, emoji, mic (`.small`) and return
+    /// (`.ret`): a board may give them its own widths (the Duo's inner screen).
+    enum BottomRole { case none, small, ret }
+    var bottomRole: BottomRole = .none
 
     var isChar: Bool { if case .char = kind { return true }; return false }
 
@@ -275,9 +279,11 @@ enum KeyboardLayout {
         // one-and-a-half return (27.2 sim, 2026-12-13). The mic is Glyf's
         // voice typing.
         if globe, KeyMetrics.rowsOnBottomEdge, context == .text, !comma, !period {
-            return [KeySpec(kind: .mode(modeLabel), units: 1), KeySpec(kind: .globe, units: 1),
-                    KeySpec(kind: .emoji, units: 1), KeySpec(kind: .space, units: -1),
-                    KeySpec(kind: .mic, units: 1), KeySpec(kind: .ret, units: 1.5)]
+            func key(_ k: KeySpec.Kind, _ u: CGFloat, _ role: KeySpec.BottomRole) -> KeySpec {
+                var s = KeySpec(kind: k, units: u); s.bottomRole = role; return s
+            }
+            return [key(.mode(modeLabel), 1, .small), key(.globe, 1, .small), key(.emoji, 1, .small),
+                    KeySpec(kind: .space, units: -1), key(.mic, 1, .small), key(.ret, 1.5, .ret)]
         }
         var row: [KeySpec] = [KeySpec(kind: .mode(modeLabel), units: 1.25)]
         if globe { row.append(KeySpec(kind: .globe, units: 1.25)) }
@@ -368,8 +374,19 @@ enum KeyboardLayout {
                        leftInset: CGFloat = 0, rightInset: CGFloat = 0)
         -> (frames: [CGRect], pitch: CGFloat, unitWidth: CGFloat, rowHeight: CGFloat) {
         let pad = context.isPad
-        let hGap = pad ? 6.5 : KeyMetrics.hGap
-        let margin = pad ? 5.5 : KeyMetrics.sideMargin
+        // A board with its own gap (the Duo's inner screen) is centred.
+        let board = pad || !KeyMetrics.rowsOnBottomEdge ? nil : KeyLetterFace.board(screenWidth: size.width)
+        let ownGap = board?.hGap
+        let hGap = pad ? 6.5 : ownGap ?? KeyMetrics.hGap
+        let margin = pad ? 5.5 : board.flatMap { b in
+            b.hGap.map { (size.width - leftInset - rightInset - (10 * b.keyWidth + 9 * $0)) / 2 }
+        } ?? KeyMetrics.sideMargin
+        func unitsIn(_ row: [KeySpec]) -> [CGFloat] {
+            if let bu = board?.bottomUnits, bu.count == row.count, row.contains(where: { $0.bottomRole != .none }) {
+                return bu
+            }
+            return row.map(\.units)
+        }
         let left = margin + leftInset
         let availW = size.width - left - margin - rightInset
         let columns: CGFloat = pad ? 3 : 10
@@ -377,24 +394,28 @@ enum KeyboardLayout {
         let unitWidth = pitch - hGap
         // iOS 27 lifts its rows off the view's bottom on some phones.
         let lift = KeyMetrics.rowLift(width: size.width)
-        let rowH = rows.isEmpty ? 0 : (size.height - lift) / CGFloat(rows.count)
+        // A board with its own row pitch keeps it, rows on the bottom edge,
+        // whatever height iOS hands the view (the Duo opened gives more).
+        let rowH = rows.isEmpty ? 0 : board?.rowPitch ?? (size.height - lift) / CGFloat(rows.count)
+        let top = board?.rowPitch.map { size.height - lift - CGFloat(rows.count) * $0 } ?? 0
         // Short rows (an iPhone on its side) close the gap up, so the keys
         // stay a size a thumb can hit.
-        let vGap = rowH < 45 ? 8 : KeyMetrics.vGap
+        let vGap = board?.rowGap ?? (rowH < 45 ? 8 : KeyMetrics.vGap)
         let keyH = pad ? min(rowH, KeyMetrics.rowPitch(width: size.width)) - 6 : rowH - vGap
         let gapV = rowH - keyH
 
         var out: [CGRect] = []
         for (r, row) in rows.enumerated() {
-            let fixedUnits = row.map(\.units).filter { $0 > 0 }.reduce(0, +)
+            let ru = unitsIn(row)
+            let fixedUnits = ru.filter { $0 > 0 }.reduce(0, +)
             let flexCount = CGFloat(row.filter { $0.units < 0 }.count)
             let flexUnits = flexCount > 0 ? max(1, columns - fixedUnits) / flexCount : 0
             let rowUnits = flexCount > 0 ? columns : fixedUnits
             let rowWidth = rowUnits * pitch - hGap
             var x = left + (availW - rowWidth) / 2
-            let y = CGFloat(r) * rowH + (!pad && KeyMetrics.rowsOnBottomEdge ? gapV : gapV / 2)
-            for spec in row {
-                let units = spec.units < 0 ? flexUnits : spec.units
+            let y = top + CGFloat(r) * rowH + (!pad && KeyMetrics.rowsOnBottomEdge ? gapV : gapV / 2)
+            for (k, spec) in row.enumerated() {
+                let units = ru[k] < 0 ? flexUnits : ru[k]
                 let block = units * pitch - hGap
                 // shift / delete / mode sit at 1.35 letters, which leaves the
                 // wider gap iOS draws beside them.

@@ -49,7 +49,8 @@ Each size is an `AppleBoard`, picked by letter key width:
 | 17, 18 Pro | 402pt | 100-101 x 129px | 45.5pt | 4pt high (iOS limit) |
 | Air | 420pt | 105-106 x 135px | 47.83pt | exact (7pt lift) |
 | 18 Pro Max | 440pt | 111-112 x 135px | 50.17pt | exact (7pt lift) |
-| Duo, inner screen | 466pt | 119-120 x 135px | 53.83pt | exact (7pt lift) |
+| Duo closed (outer screen) | 466pt | 119-120 x 135px | 53.83pt | exact (7pt lift) |
+| Duo opened (inner screen) | 800.67pt window | 207-208 x 116-117px, 79.11pt pitch | 92.67pt | exact (3.89pt lift, own pitch) |
 
 - **Faces:** the same on every size. Lowercase is 25pt, capitals 23pt. Symbols use the capitals' face, the same with the `case` feature, or the lowercase face at 27pt. Only the whole-pixel origins move, and 135px keys put the baseline 3px lower.
 - **Dark keys:** white at 41/255 over iOS's translucent sheet (#464646 over #222223, #444444 over #202020), so the dark face, corners and icons are drawn as white coverage. Corner ties go to the conversation sheet.
@@ -57,4 +58,6 @@ Each size is an `AppleBoard`, picked by letter key width:
   - iOS hosts its keyboard in a 452pt window on a 466pt screen, so the keys reach past it (`KeyMetrics.screenBleed`). The outer half point of the edge keys is lost.
   - Its board is resampled, so letters and symbols are Apple's own pixels (`glyph-<hex>` overlays), with corners of its own.
   - Its bottom row is 123 · globe · emoji · space · mic · return.
-- **Not measured:** the Duo's outer screen. It needs a posture switch, which the simulator MCP does and simctl doesn't.
+- **Duo opened:** iOS centres an 800.67pt window. Apple's board in it has its own gap, pitch and rows, a 12pt corner radius, and a globe row of 64 / 64 / 63.67 / space / 63.67 / 101pt. Its keys sit on sub-pixel positions, so corners stay within 8 levels, never one table.
+- **Duo screenshots:** pass `--display=1` (closed) or `--display=3` (open) to `simctl io screenshot` (`CAPD_DISPLAY`). Switch posture with the simulator MCP.
+- **Duo taps:** XCUITest element taps double-fire there; tap with the MCP instead.

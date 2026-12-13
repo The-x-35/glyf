@@ -162,3 +162,28 @@ final class ScreenBleedTests: XCTestCase {
         XCTAssertEqual(KeyMetrics.screenBleed(screenWidth: 1024, windowWidth: 320), 0)   // floating, iPad-like
     }
 }
+
+/// The iPhone Duo opened (2026-12-13): Apple's own board in its 800.67pt
+/// keyboard window: 69.11pt keys on a 79.11 pitch, rows 51.78 apart and
+/// 38.78 tall on the bottom edge less 3.89, and its globe row's widths.
+final class DuoInnerBoardTests: XCTestCase {
+    override func setUp() { super.setUp(); KeyMetrics.modernGeometryOverride = true; KeyMetrics.pixelScale = 3 }
+    override func tearDown() { KeyMetrics.modernGeometryOverride = nil; KeyMetrics.pixelScale = UIScreen.main.scale; super.tearDown() }
+
+    func testInnerScreenBoardIsApples() {
+        let rows = KeyboardLayout.rows(mode: .letters, numberRow: false, globe: true)
+        let size = CGSize(width: 800.67, height: 260)   // iOS hands the view more than it asks
+        let f = KeyboardLayout.frames(rows: rows, size: size, context: .text).frames
+        XCTAssertEqual(f[0].width, 69.11, accuracy: 0.34)
+        XCTAssertEqual(f[1].minX - f[0].minX, 79.11, accuracy: 0.34)
+        XCTAssertEqual(f[10].minY - f[0].minY, 51.78, accuracy: 0.34)
+        XCTAssertEqual(f[0].height, 38.78, accuracy: 0.34)
+        XCTAssertEqual(f.last!.maxY, 260 - 3.89, accuracy: 0.34)
+        let bottom = Array(f.suffix(6)).map(\.width)
+        for (w, want) in zip(bottom, [64, 64, 63.67, 374.67, 63.67, 101] as [CGFloat]) {
+            XCTAssertEqual(w, want, accuracy: 0.67)
+        }
+        // Centred: the same margin either side.
+        XCTAssertEqual(f[0].minX, 800.67 - f[9].maxX, accuracy: 0.34)
+    }
+}
