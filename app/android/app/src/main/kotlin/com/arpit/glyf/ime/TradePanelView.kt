@@ -89,7 +89,8 @@ class TradePanelView(
     private var typed = ""
 
     private val main = Handler(Looper.getMainLooper())
-    private val blue = Color.rgb(0x0A, 0x84, 0xFF)
+    /** Where iOS draws its blue: the brand (BrandColor). */
+    private val blue get() = Glass.accentPrimary
 
     // Live numbers.
     private var quote: TradeQuote.Quote? = null
@@ -448,7 +449,7 @@ class TradePanelView(
             setPadding(dp(10), 0, dp(10), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat(); setColor(palette.key)
-                setStroke(dp(2) / 2 + 1, Color.rgb(0x7C, 0x5C, 0xFF))
+                setStroke(dp(2) / 2 + 1, Glass.accentPrimary)
             }
             setTag(com.arpit.glyf.R.id.qa_id, "trade:value")
         }, full(dp(36), dp(2)))

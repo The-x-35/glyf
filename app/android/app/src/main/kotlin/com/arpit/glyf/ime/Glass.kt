@@ -54,10 +54,14 @@ object Glass {
 
     // MARK: accent and status
 
-    val accentPrimary = Color.rgb(0x7C, 0x5C, 0xFF)
-    /** Purple words on a strip chip, lighter than the accent. */
-    val chipAccent get() = skinChipAccent
-        ?: if (dark) Color.rgb(0xC3, 0xB4, 0xFF) else Color.rgb(0x8A, 0x6C, 0xFF)
+    /** The brand colour (the `brandColor` setting, Glyf purple #7C5CFF
+     *  when unset), set with the settings whenever the keyboard comes up:
+     *  every accent and every button that was blue reads it. */
+    var accentPrimary = BrandColor.DEFAULT
+    /** The brand as words on a strip chip, lighter than the accent. */
+    val chipAccent get() = skinChipAccent ?: BrandColor.chipWords(accentPrimary, dark)
+    /** Words or a glyph on a fill of [accentPrimary]. */
+    val onAccent get() = BrandColor.onBrand(accentPrimary)
     /** A keyboard theme's chip face and accent (docs/THEMES.md §3), set
      *  with the theme; null keeps today's glass and violet. */
     var skinChipFace: Int? = null

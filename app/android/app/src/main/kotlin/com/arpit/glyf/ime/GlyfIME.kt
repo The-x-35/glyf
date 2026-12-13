@@ -482,14 +482,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 it.smallestScreenWidthDp < 600) 42 else STRIP_DP
         }
 
-    /** A tablet's keyboard is centred, its letter keys no wider than 1.5
-     *  times their height (GlyfKeyboardView.tabletContentDp): what is left
-     *  on each side, in px. */
+    /** A tablet's keyboard is centred, its letter keys no wider than 1.6
+     *  times their height (AppleKeyStyle.metrics): what is left on each
+     *  side, in px, so the strip sits over the keys. */
     private fun tabletSide(): Int {
         val cfg = resources.configuration
         if (cfg.smallestScreenWidthDp < 600) return 0
         val w = cfg.screenWidthDp.toFloat()
-        return dp(((w - GlyfKeyboardView.tabletContentDp(w)) / 2f).coerceAtLeast(0f).toInt())
+        return dp(((w - AppleKeyStyle.metrics(w).contentWidth) / 2f).coerceAtLeast(0f).toInt())
     }
 
     /** Never the full-screen editor: the app stays in sight above the keys,
@@ -695,6 +695,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         keyboard.letterLayout = LetterLayout.of(settings.optString("keyLayout", "qwerty"))
         keyboard.commaKey = settings.optBoolean("commaKey", false)
         keyboard.periodKey = settings.optBoolean("periodKey", false)
+        // Email and web fields' @ . / .com keys; missing = on (Android's way).
+        keyboard.contextKeys = settings.optBoolean("contextKeys", true)
+        applyBrand()
         com.arpit.glyf.ime.typing.KeyboardTyping.letterRows = keyboard.letterLayout.rows
         keyboard.hapticsOn = settings.optBoolean("haptics", true)
         keyboard.clicksOn = settings.optBoolean("keyClicks", true)
@@ -1098,6 +1101,37 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             "crypto" -> showCryptoPanel()
             // The keyboard's own settings, in the keyboard (iOS's shell screen).
             "settings" -> showSettingsPanel()
+            ShareGlyf.TOOL -> { dismissFeaturePanel(); shareGlyf() }
+        }
+    }
+
+    /** "glyf" just typed as a word (ShareGlyf.offered): the strip offers
+     *  Share Glyf, the same share sheet as the menu's tile. Not in a
+     *  password, nor with `shareGlyf` off. True when the chip is up. */
+    private fun updateShareChip(before: String): Boolean {
+        val offer = ShareGlyf.isOn(settings) && !isSecureField() && featurePanel == null &&
+            translateStrip == null && ShareGlyf.offered(before)
+        if (!offer) {
+            if (stripChipKind == "share") hideStripChip()
+            return false
+        }
+        if (stripChipKind == "share") return true
+        return showStripChip("share", null, ShareGlyf.TITLE, "Share", lead = "share") {
+            hideStripChip()
+            shareGlyf()
+        }
+    }
+
+    /** Share Glyf (the g menu's tile, the strip's chip after "glyf"): the
+     *  phone's share sheet with ShareGlyf.MESSAGE. */
+    private fun shareGlyf() {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, ShareGlyf.MESSAGE)
+        try {
+            startActivity(Intent.createChooser(send, ShareGlyf.TITLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            notice("Couldn't open sharing")
         }
     }
 
@@ -2120,7 +2154,20 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         settingsStamp = stamp
         settings = SettingsStore.load(this)
         keyboard.bindings = liveBindings()
+        applyBrand()
+        val contextKeys = settings.optBoolean("contextKeys", true)
+        if (contextKeys != keyboard.contextKeys) { keyboard.contextKeys = contextKeys; keyboard.rebuild() }
         applyTourHint()
+    }
+
+    /** The brand colour (the `brandColor` setting, BrandColor) into every
+     *  accent: the keys' and, through Glass, the strip's and the panels'.
+     *  Arpit, 2026-12-13: "instead of blue etc use our purple branding
+     *  colour, we can change branding colour in settings". */
+    private fun applyBrand() {
+        val brand = BrandColor.parse(settings.optString("brandColor", ""))
+        Glass.accentPrimary = brand
+        keyboard.brand = brand
     }
 
     // MARK: tour coach (the website's, see TourCoach)
@@ -3422,7 +3469,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             setPadding(dp(12), 0, dp(12), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(13).toFloat()
-                setColor(Color.argb(36, 0x7C, 0x5C, 0xFF))
+                setColor(Glass.withAlpha(Glass.accentPrimary, 36 / 255f))
             }
             setTag(com.arpit.glyf.R.id.qa_id, "strip:smart:extra")
             setOnClickListener { policyUsed(); onExtra() }
@@ -4309,7 +4356,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(View(context).apply {
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(Color.rgb(124, 92, 255))
+                shape = GradientDrawable.OVAL; setColor(Glass.accentPrimary)
             }
         }, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP or Gravity.END).apply {
             topMargin = dp(6); rightMargin = dp(6)
@@ -4598,6 +4645,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val word = WordContext.currentWord(before)
         val engine = KeyboardTyping.engine
         if (updateSmartChip(before)) return
+        if (updateShareChip(before)) return
         refreshClipCard()
         if (word.isEmpty()) {
             val corr = undoableCorrection(before)
@@ -5353,7 +5401,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val marker = View(this).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat()
-                setColor(Color.rgb(0x7C, 0x5C, 0xFF))
+                setColor(Glass.accentPrimary)
             }
         }
         val index = stripIndexAt(rawX).coerceAtMost(toolIcons.childCount)
@@ -7557,8 +7605,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     }
 
     /** The strip chip's lighter purple, for words that act. */
-    private fun stripAccent() = Glass.skinChipAccent
-        ?: if (chromeDark) Color.rgb(0xC3, 0xB4, 0xFF) else Color.rgb(0x8A, 0x6C, 0xFF)
+    private fun stripAccent() = Glass.skinChipAccent ?: BrandColor.chipWords(Glass.accentPrimary, chromeDark)
 
     // MARK: emoji board (EmojiBoard.swift twin: Emoji, Stickers, GIFs, Emoticons)
 
@@ -7731,9 +7778,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
         val replace = TextView(this).apply {
             this.text = "Replace"
-            Glass.style(this, 14f, Glass.SEMIBOLD, Color.WHITE)
+            Glass.style(this, 14f, Glass.SEMIBOLD, Glass.onAccent)
             gravity = Gravity.CENTER
-            background = Glass.pill(Color.rgb(0x0A, 0x84, 0xFF))
+            background = Glass.pill(Glass.accentPrimary)
             alpha = 0.3f
             setTag(com.arpit.glyf.R.id.qa_id, "hud:replace")
             setOnClickListener { applyTranslation() }

@@ -47,7 +47,7 @@ class CalendarPanelView(
     private val practice: Boolean = false,
 ) : FrameLayout(ctx) {
 
-    private val accent = Color.rgb(0x7C, 0x5C, 0xFF)
+    private val accent get() = Glass.accentPrimary
     private val connected = practice || CalendarText.connected(ctx)
     /** New Event, while it is open. */
     var composer: EventComposerView? = null

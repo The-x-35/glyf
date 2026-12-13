@@ -2,12 +2,14 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bridge.dart';
 import '../core/crypto_app.dart';
 import '../core/glyf_api.dart';
+import '../core/keyboard_prefs.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
 import '../core/themes.dart';
@@ -194,6 +196,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             // A theme with its own border always draws it (THEMES.md §5.1).
             if (skin?.variant(dark).border == null)
               _switch('Borders around keys', 'keyBorders'),
+            _brandColorRow(),
           ]),
           const SizedBox(height: 18),
           _label('Layout'),
@@ -202,6 +205,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             _switch('Number row', 'numberRow'),
             _switch('Comma beside space', 'commaKey'),
             _switch('Period beside space', 'periodKey'),
+            _switch('@ and .com keys', ContextKeys.key,
+                fallback: ContextKeys.defaultFor(defaultTargetPlatform)),
           ]),
           const SizedBox(height: 18),
           _label('Typing'),
@@ -222,6 +227,11 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             if (skin != null && skin.sound != 'system')
               _switch('Theme sound', 'skinSound', fallback: true),
             _switch('Haptic feedback on keypress', 'haptics'),
+          ]),
+          const SizedBox(height: 18),
+          _label('Menu'),
+          _card([
+            _switch('Share Glyf in menu', ShareGlyf.key, fallback: true),
           ]),
           const SizedBox(height: 18),
           // The wallet is a feature people turn on (Arpit, 2026-10-14: "have
@@ -460,6 +470,102 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           Text(options[current]!, style: const TextStyle(fontSize: 14, color: Glass.inkSoft)),
           const Icon(Icons.chevron_right, size: 18, color: Glass.inkSoft),
         ]),
+      ),
+    );
+  }
+
+  /// `brandColor`: the keyboard's accent. The row shows the current
+  /// swatch; the sheet offers the picker's swatches with a check on it.
+  Widget _brandColorRow() {
+    final current = BrandColor.readFrom(_settings);
+    return InkWell(
+      key: const ValueKey('choice:${BrandColor.key}'),
+      onTap: () async {
+        final picked = await _brandSheet(current);
+        if (picked == null || picked == current) return;
+        await _set(BrandColor.key, picked);
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(children: [
+          const Expanded(child: Text('Brand colour', style: TextStyle(fontSize: 15))),
+          Container(
+            width: 16,
+            height: 16,
+            decoration: BoxDecoration(
+                color: BrandColor.colorOf(current), shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Text(BrandColor.nameOf(current),
+              style: const TextStyle(fontSize: 14, color: Glass.inkSoft)),
+          const Icon(Icons.chevron_right, size: 18, color: Glass.inkSoft),
+        ]),
+      ),
+    );
+  }
+
+  /// The swatches, four to a row, [current] ticked: the hex picked, or
+  /// null when the sheet was closed.
+  Future<String?> _brandSheet(String current) {
+    return showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius:
+              BorderRadius.vertical(top: Radius.circular(Glass.radiusSheet))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: Text('Brand colour',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+              ),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.9,
+                children: [
+                  for (final e in BrandColor.swatches.entries)
+                    GestureDetector(
+                      key: ValueKey('brand:${e.key}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.of(ctx).pop(e.key),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: BrandColor.colorOf(e.key),
+                            shape: BoxShape.circle,
+                            border: e.key == current
+                                ? Border.all(color: Glass.ink, width: 2)
+                                : null,
+                          ),
+                          child: e.key == current
+                              ? const Icon(Icons.check, size: 22, color: Colors.white)
+                              : null,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(e.value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12)),
+                      ]),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -49,7 +49,8 @@ class PotPanelView(
 ) : FrameLayout(ctx), StripField {
 
     private val main = Handler(Looper.getMainLooper())
-    private val blue = Color.rgb(0x0A, 0x84, 0xFF)
+    /** Where iOS draws its blue: the brand (BrandColor). */
+    private val blue get() = Glass.accentPrimary
     private val red = Color.rgb(0xFF, 0x3B, 0x30)
 
     /** The payee's NEAR account: what was typed when it is one, else asked here. */

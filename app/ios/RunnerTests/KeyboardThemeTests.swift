@@ -77,7 +77,7 @@ final class KeyboardThemeTests: XCTestCase {
         Glass.skin = nil
         Glass.isDark = false
         XCTAssertEqual(rgb(Glass.fillKey), 0xFFFFFF)
-        XCTAssertEqual(rgb(Glass.returnBlue), 0x007AFF)
+        XCTAssertEqual(rgb(Glass.returnBlue), 0x7C5CFF)  // the brand, not Apple blue (2026-12-13)
         XCTAssertEqual(Glass.keyFont(ofSize: 24.5), UIFont.systemFont(ofSize: 24.5))
     }
 

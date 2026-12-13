@@ -129,7 +129,8 @@ class PayPanelView(
         if (now != tall) { tall = now; post { render() } }
     }
 
-    private val blue = Color.rgb(0x0A, 0x84, 0xFF)
+    /** Where iOS draws its blue: the brand (BrandColor). */
+    private val blue get() = Glass.accentPrimary
     private val green = Color.rgb(0x34, 0xC7, 0x59)
 
     private val header = LinearLayout(ctx)
@@ -313,7 +314,7 @@ class PayPanelView(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         cta.textSize = 14.5f
         cta.typeface = Typeface.DEFAULT_BOLD
-        cta.setTextColor(Color.WHITE)
+        cta.setTextColor(Glass.onAccent)
         cta.gravity = Gravity.CENTER
         cta.background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(blue) }
         body.addView(cta, LinearLayout.LayoutParams(
@@ -323,7 +324,7 @@ class PayPanelView(
 
         go.textSize = 15f
         go.typeface = Typeface.DEFAULT_BOLD
-        go.setTextColor(Color.WHITE)
+        go.setTextColor(Glass.onAccent)
         go.gravity = Gravity.CENTER
         go.background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(blue) }
         go.setTag(com.arpit.glyf.R.id.qa_id, "pay:go")
@@ -373,7 +374,7 @@ class PayPanelView(
         editAmount.setPadding(dp(10), 0, dp(10), 0)
         editAmount.background = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat(); setColor(palette.key)
-            setStroke(dp(2) / 2 + 1, Color.rgb(0x7C, 0x5C, 0xFF))
+            setStroke(dp(2) / 2 + 1, Glass.accentPrimary)
         }
         editAmount.setTag(com.arpit.glyf.R.id.qa_id, "pay:amount")
         col.addView(editAmount, LinearLayout.LayoutParams(

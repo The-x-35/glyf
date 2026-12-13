@@ -54,6 +54,10 @@ enum class KContext { TEXT, EMAIL, URL, WEB_SEARCH, NUMBER_PAD, DECIMAL_PAD, PHO
 
     val isPad get() = this == NUMBER_PAD || this == DECIMAL_PAD || this == PHONE_PAD
 
+    /** A field whose space row carries keys of its own (@ and ".", or ".",
+     *  "/" and ".com"), which the `contextKeys` setting can turn off. */
+    val hasContextKeys get() = this == EMAIL || this == URL || this == WEB_SEARCH
+
     companion object {
         fun from(info: EditorInfo?): KContext {
             val it = info?.inputType ?: return TEXT
@@ -125,11 +129,15 @@ object KeyboardLayout {
     /** [letters] is the picked letter layout; [comma] and [period] put those
      *  keys either side of the space bar on the letters (Gboard's "Comma
      *  key" and "Period key"), each a bottom-row key wide, taken from the
-     *  space bar. The defaults are today's keyboard exactly. */
+     *  space bar. [contextKeys] off (the `contextKeys` setting) gives email,
+     *  web address and search fields the plain text row, without their @,
+     *  ".", "/" and ".com" keys. The defaults are today's keyboard exactly. */
     fun rows(mode: Mode, numberRow: Boolean, context: KContext,
              letters: LetterLayout = LetterLayout.QWERTY,
-             comma: Boolean = false, period: Boolean = false): List<List<Key>> {
+             comma: Boolean = false, period: Boolean = false,
+             contextKeys: Boolean = true): List<List<Key>> {
         if (context.isPad) return padRows(context, mode)
+        if (!contextKeys && context.hasContextKeys) return rows(mode, numberRow, KContext.TEXT, letters, comma, period)
         val out = mutableListOf<List<Key>>()
         when (mode) {
             Mode.LETTERS -> {

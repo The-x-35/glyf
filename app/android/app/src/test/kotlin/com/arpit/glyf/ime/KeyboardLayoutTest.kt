@@ -80,6 +80,34 @@ class KeyboardLayoutTest {
         }
     }
 
+    /** The `contextKeys` setting: on (missing) keeps the email, web address
+     *  and search rows; off gives those fields the plain text row. */
+    @Test fun contextKeysSetting() {
+        fun bottom(context: KContext, on: Boolean, comma: Boolean = false) =
+            KeyboardLayout.rows(Mode.LETTERS, false, context, comma = comma, contextKeys = on).last().map { it.id }
+        val plain = listOf("mode:123", "emojikey", "space", "return")
+        assertEquals(listOf("mode:123", "emojikey", "space", "@", ".", "return"), bottom(KContext.EMAIL, true))
+        assertEquals(listOf("mode:123", "emojikey", ".", "/", ".com", "return"), bottom(KContext.URL, true))
+        assertEquals(listOf("mode:123", "emojikey", "space", ".", "return"), bottom(KContext.WEB_SEARCH, true))
+        for (context in listOf(KContext.EMAIL, KContext.URL, KContext.WEB_SEARCH)) {
+            assertEquals(context.name, plain, bottom(context, false))
+            assertEquals(KeyboardLayout.rows(Mode.LETTERS, false, context),
+                KeyboardLayout.rows(Mode.LETTERS, false, context, contextKeys = true))
+            for (mode in Mode.entries)
+                assertEquals(KeyboardLayout.rows(mode, false, KContext.TEXT),
+                    KeyboardLayout.rows(mode, false, context, contextKeys = false))
+            assertTrue(context.hasContextKeys)
+        }
+        // Off, they are text fields: the comma key comes back.
+        assertEquals(listOf("mode:123", "emojikey", ",", "space", "return"), bottom(KContext.EMAIL, false, comma = true))
+        // Text fields and digit pads never change.
+        for (context in listOf(KContext.TEXT, KContext.NUMBER_PAD, KContext.DECIMAL_PAD, KContext.PHONE_PAD)) {
+            assertFalse(context.hasContextKeys)
+            assertEquals(KeyboardLayout.rows(Mode.LETTERS, false, context),
+                KeyboardLayout.rows(Mode.LETTERS, false, context, contextKeys = false))
+        }
+    }
+
     /** The corrector's grid follows the picked layout, column for column. */
     @Test fun keyGeometryFollowsTheLayout() {
         val q = KeyGeometry()

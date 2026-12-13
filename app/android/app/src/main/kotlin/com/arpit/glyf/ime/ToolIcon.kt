@@ -483,6 +483,22 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
                 c.drawLine(cx, cy - dp(6.4f), cx - dp(4.8f), cy - dp(1.6f), p)
                 c.drawLine(cx, cy - dp(6.4f), cx + dp(4.8f), cy - dp(1.6f), p)
             }
+            // SF square.and.arrow.up: Share Glyf (the share sheet). A box
+            // open at the top, an arrow rising out of it.
+            "share" -> {
+                val box = android.graphics.Path().apply {
+                    moveTo(cx - dp(3f), cy - dp(2.6f))
+                    lineTo(cx - dp(6.2f), cy - dp(2.6f))
+                    lineTo(cx - dp(6.2f), cy + dp(8.4f))
+                    lineTo(cx + dp(6.2f), cy + dp(8.4f))
+                    lineTo(cx + dp(6.2f), cy - dp(2.6f))
+                    lineTo(cx + dp(3f), cy - dp(2.6f))
+                }
+                c.drawPath(box, p)
+                c.drawLine(cx, cy + dp(3.4f), cx, cy - dp(8.6f), p)
+                c.drawLine(cx, cy - dp(8.6f), cx - dp(3.4f), cy - dp(5.2f), p)
+                c.drawLine(cx, cy - dp(8.6f), cx + dp(3.4f), cy - dp(5.2f), p)
+            }
             // SF arrow.clockwise: the act panel's Try again.
             "retry" -> {
                 val r = dp(6.6f)
@@ -749,13 +765,15 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
     companion object {
         /** Every tool, in the website's order first; titles as the grid shows them.
          *  Calculator (free) and Crypto (every crypto tool in one app) came
-         *  with the paywall (Arpit, 2026-12-13). */
+         *  with the paywall, Share Glyf (free, the share sheet) after it
+         *  (Arpit, 2026-12-13). */
         val TOOLS = listOf(
             "search" to "Search", "rewrite" to "Rewrite", "style" to "Style", "translate" to "Translate",
             "vault" to "Vault", "calculator" to "Calculator", "calendar" to "Calendar", "tempmail" to "Temp mail",
             "clipboard" to "Clipboard", "gifs" to "GIFs",
             "ask" to "Ask Glyf", "dictation" to "Voice", "glyfs" to "My glyfs",
             "pay" to "Pay", "crypto" to "Crypto", "games" to "Games", "settings" to "Settings",
+            ShareGlyf.TOOL to ShareGlyf.TITLE,
         )
 
         /** Tools that were folded into another (user, 2026-09-29): Emoji has

@@ -29,6 +29,11 @@ object CryptoApp {
     fun isOn(settings: JSONObject): Boolean = settings.optBoolean("cryptoApp", true)
 
     /** Whether the g menu and the strip show tool [id]: the Crypto app
-     *  only while its switch is on, every other tool always. */
-    fun toolShown(id: String, settings: JSONObject): Boolean = id != "crypto" || isOn(settings)
+     *  only while its switch is on, Share Glyf only while `shareGlyf` is
+     *  (ShareGlyf), every other tool always. */
+    fun toolShown(id: String, settings: JSONObject): Boolean = when (id) {
+        "crypto" -> isOn(settings)
+        ShareGlyf.TOOL -> ShareGlyf.isOn(settings)
+        else -> true
+    }
 }

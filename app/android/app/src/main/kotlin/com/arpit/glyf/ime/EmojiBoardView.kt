@@ -370,7 +370,7 @@ class EmojiBoardView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         closeStrip.setTextColor(soft)
         field.background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(fieldFill) }
         fieldIcon.setTint(soft)
-        caret.setBackgroundColor(Color.rgb(124, 92, 255))
+        caret.setBackgroundColor(Glass.accentPrimary)
         renderField()
         sectionLabel.setTextColor(sectionGrey)
         attribution.setTextColor(sectionGrey)

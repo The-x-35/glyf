@@ -53,13 +53,20 @@ enum KeyMetrics {
     }
     /// The key region: four rows, 216pt on standard phones and 224 on the
     /// wide class — the same numbers the system keyboard uses.
-    static func keysHeight(width: CGFloat) -> CGFloat { rowPitch(width: width) * 4 }
+    static func keysHeight(width: CGFloat) -> CGFloat { rowPitch(width: width) * 4 + rowLift(width: width) }
     /// shift, delete and the third-row mode key: a shade over 1.35 letters
     /// (measured 43.66 / 45.3 / 47.66 / 50.0 against 1.35x).
     /// iOS 27 draws them 45.5pt wide at 402pt (136.5px: shift 20-156,
     /// delete 1050-1187 at 3x), 1.3582 letters (2026-12-13 audit).
     static func sideKeyWidth(keyWidth: CGFloat) -> CGFloat {
-        keyWidth * (rowsOnBottomEdge ? 45.5 / 33.5 : 1.35)
+        guard rowsOnBottomEdge else { return keyWidth * 1.35 }
+        return KeyLetterFace.board(keyWidth: keyWidth)?.sideKeyWidth ?? keyWidth * 45.5 / 33.5
+    }
+    /// How far iOS 27's rows sit above the bottom of the keyboard's view on
+    /// this phone (7pt on the Pro Max); the view grows by as much.
+    static func rowLift(width: CGFloat) -> CGFloat {
+        guard rowsOnBottomEdge else { return 0 }
+        return KeyLetterFace.board(screenWidth: width)?.rowLift ?? 0
     }
     /// Where the row gap goes. iOS 27's own keys sit lower than ours did
     /// (2026-12-13 audit, Messages: Apple's rows 9.3pt under ours), and iOS
@@ -72,6 +79,19 @@ enum KeyMetrics {
         if #available(iOS 27, *) { return true }
         return false
     }
+    /// The side insets the keys keep: the safe area's on its side (an
+    /// iPhone's corners and Dynamic Island), none upright, where Apple's
+    /// keys run edge to edge even on the iPhone Duo, which reports insets.
+    static func sideInsets(safeArea: UIEdgeInsets, sideways: Bool) -> (left: CGFloat, right: CGFloat) {
+        sideways ? (safeArea.left, safeArea.right) : (0, 0)
+    }
+    /// How far the keys reach past each side of a keyboard window narrower
+    /// than its screen (the iPhone Duo's 452 of 466pt), to lie where Apple's
+    /// do; 0 where the window spans the screen.
+    static func screenBleed(screenWidth: CGFloat, windowWidth: CGFloat) -> CGFloat {
+        let gap = screenWidth - windowWidth
+        return gap > 1 && gap < 60 ? gap / 2 : 0
+    }
     /// Tests pin one system's geometry whatever the simulator runs.
     static var modernGeometryOverride: Bool?
 
@@ -83,7 +103,10 @@ enum KeyMetrics {
     static func snapped(_ r: CGRect, pad: Bool) -> CGRect {
         guard rowsOnBottomEdge, !pad, pixelScale > 1 else { return r }
         let s = pixelScale
-        func px(_ v: CGFloat) -> CGFloat { (v * s).rounded(.toNearestOrAwayFromZero) / s }
+        // The epsilon keeps an edge that should sit on exactly half a pixel
+        // (1240.5) from landing a hair under it after the 123 pages' five
+        // 1.4-unit keys are summed (1240.4999…), which rounded it down a pixel.
+        func px(_ v: CGFloat) -> CGFloat { (v * s + 1e-6).rounded(.toNearestOrAwayFromZero) / s }
         let x0 = px(r.minX), x1 = px(r.maxX), y0 = px(r.minY), y1 = px(r.maxY)
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
@@ -376,9 +399,13 @@ enum Glass {
             return isDark ? UIColor.white.withAlphaComponent(0.14)
                           : UIColor.white.withAlphaComponent(0.58)
         }
-        if isDark, boardSeed == nil { return appleKeyDarkWash }
+        if isDark, boardSeed == nil { return iOS27Keys ? appleKeyDark27 : appleKeyDarkWash }
         return keyColor
     }
+    /// iOS 27's dark keys: white at 41/255 over its translucent sheet,
+    /// #464646 over #222223 and #444444 over #202020 (iOS 27.2 sim,
+    /// 2026-12-13); 41 is the one alpha that lands both.
+    static let appleKeyDark27 = UIColor(white: 1, alpha: 41 / 255)
     /// Apple's dark keys are white laid over the sheet, not a grey of their
     /// own: #404041 on the usual dark sheet (27), a step above it wherever
     /// iOS draws the sheet lighter. Safari with a light page in dark mode
@@ -392,8 +419,12 @@ enum Glass {
             return isDark ? UIColor.white.withAlphaComponent(0.40)
                           : UIColor.white.withAlphaComponent(0.92)
         }
-        // The same step as below (64 → 91 on the usual sheet), as a wash.
-        if isDark, boardSeed == nil { return UIColor.white.withAlphaComponent(0.28) }
+        // iOS 27 presses its dark keys down to #3C3C3C over #222223, white
+        // at 30/255 (27.2 sim); before,
+        // the same step as below (64 → 91 on the usual sheet), as a wash.
+        if isDark, boardSeed == nil {
+            return iOS27Keys ? UIColor(white: 1, alpha: 30 / 255) : UIColor.white.withAlphaComponent(0.28)
+        }
         if let seed = boardSeed {
             return boardIsLight ? keyColor.blend(seed, 0.55) : keyColor.blend(.white, 0.11)
         }
@@ -410,6 +441,12 @@ enum Glass {
     static var popupInk: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.popupText) }
         return keyInk
+    }
+    /// The letter in iOS 27's press bubble: the brand colour, lifted toward
+    /// white on the dark bubble so it reads (Glyf purple on #464646 is
+    /// under 3:1).
+    static var popupBrandInk: UIColor {
+        isDark ? accentPrimary.blend(.white, 0.45) : accentPrimary
     }
     /// The space bar: the letter colour today; a theme may give it its own.
     static var fillKeySpace: UIColor {
@@ -456,13 +493,12 @@ enum Glass {
         isDark ? UIColor(red: 0x17 / 255, green: 0x18 / 255, blue: 0x1C / 255, alpha: 1) : .white
     }
 
-    /// Apple's blue return key for go, search, send and done: #007AFF,
-    /// measured on the iOS 26.5 simulator; the dark twin is iOS's dark blue.
-    /// A theme's return colour replaces the blue only while the theme is on.
+    /// The coloured return key for go, search, send and done. Apple's is
+    /// blue (#007AFF); Glyf's is the brand colour (Arpit, 2026-12-13). A
+    /// theme's return colour replaces it only while the theme is on.
     static var returnBlue: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.returnFill) }
-        return isDark ? UIColor(red: 10 / 255, green: 132 / 255, blue: 1, alpha: 1)
-                      : UIColor(red: 0, green: 122 / 255, blue: 1, alpha: 1)
+        return accentPrimary
     }
     static var returnBluePressed: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.returnPressed) }
@@ -534,13 +570,28 @@ enum Glass {
 
     // MARK: Accent + status
 
-    static let accentPrimary = UIColor(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFF / 255, alpha: 1)
+    /// Glyf purple, the brand colour when the person picked none.
+    static let glyfPurple = UIColor(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFF / 255, alpha: 1)
+    /// The brand colour picked in the app (`brandColor`, "#RRGGBB"); nil =
+    /// Glyf purple. Every accent and every blue on the keyboard is this
+    /// (Arpit, 2026-12-13: "instead of blue etc use our purple branding
+    /// colour, we can change branding colour in settings").
+    static var brand: UIColor?
+    static var accentPrimary: UIColor { brand ?? glyfPurple }
+    /// The brand from a settings value: "#RRGGBB" or "RRGGBB"; anything
+    /// else is Glyf purple.
+    static func brandColor(_ hex: String?) -> UIColor? {
+        guard var h = hex?.trimmingCharacters(in: .whitespaces) else { return nil }
+        if h.hasPrefix("#") { h.removeFirst() }
+        return UIColor(hex: h)
+    }
     /// Purple words and marks on a strip chip ("Insert", sparkles, the
     /// clipboard mark): lighter than the accent, which read as unreadable
     /// there (Arpit, 2026-09-30). Semibold, each is over 3:1 on its chip:
     /// 3.7 on white, 5.6 on the dark key colour.
     static var chipAccent: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.chipAccent) }
+        if let b = brand { return chromeDark ? b.blend(.white, 0.55) : b.blend(.white, 0.08) }
         return chromeDark ? UIColor(red: 0xC3 / 255, green: 0xB4 / 255, blue: 0xFF / 255, alpha: 1)
                           : UIColor(red: 0x8A / 255, green: 0x6C / 255, blue: 0xFF / 255, alpha: 1)
     }
@@ -558,8 +609,8 @@ enum Glass {
         guard skin != nil else { return textSecondary }
         return chipFaceDark ? UIColor(white: 0.63, alpha: 1) : UIColor(white: 0.42, alpha: 1)
     }
-    /// iMessage blue — the website's send/Replace colour.
-    static let imBlue = UIColor(red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, alpha: 1)
+    /// What was iMessage blue on the pay and trade panels: the brand now.
+    static var imBlue: UIColor { accentPrimary }
     static let accentSuccess = UIColor(red: 0x32 / 255, green: 0xD5 / 255, blue: 0x83 / 255, alpha: 1)
     static let accentWarning = UIColor(red: 0xB7 / 255, green: 0x79 / 255, blue: 0x09 / 255, alpha: 1)
     static let accentDanger = UIColor(red: 0xF0 / 255, green: 0x44 / 255, blue: 0x38 / 255, alpha: 1)
@@ -830,6 +881,120 @@ enum KeyLetterFace {
     /// The baseline, in pixels from the key's first full pixel row: both
     /// cases.
     static let appleBaseline = 84
+
+    /// The faces of the 123 and #+= pages: the capitals' face at 23pt, the
+    /// same with the font's case-sensitive forms (which lift - ( ) @ and
+    /// friends to capital height), and the lowercase face at 27pt, plain
+    /// (: #) or with them (_ . ,). Found by the same exact fit
+    /// (KeySymbolFitTests).
+    enum SymbolFace { case upper, upperCase, lower27, lowerCase27 }
+    static func symbolFont(_ face: SymbolFace) -> UIFont? {
+        let key = "sym\(face)"
+        if let f = cache[key] { return f }
+        guard let base = descriptors.first(where: { (CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String) == ".SFCompact-Regular" }) ?? descriptors.first
+        else { return nil }
+        let lower = face == .lowerCase27 || face == .lower27
+        var d = CTFontDescriptorCreateCopyWithVariation(base, 0x77676874 as CFNumber, lower ? 350.524 : 457.8999)
+        d = CTFontDescriptorCreateCopyWithVariation(d, 0x47524144 as CFNumber, lower ? 456.8161 : 400)
+        if face == .upperCase || face == .lowerCase27 {
+            d = CTFontDescriptorCreateCopyWithAttributes(d, [kCTFontFeatureSettingsAttribute:
+                [[kCTFontOpenTypeFeatureTag: "case", kCTFontOpenTypeFeatureValue: 1]]] as CFDictionary)
+        }
+        let f = CTFontCreateWithFontDescriptor(d, lower ? 27 : 23, nil) as UIFont
+        cache[key] = f
+        return f
+    }
+    /// Each digit and symbol on Apple's 123 and #+= pages at 402pt: its face,
+    /// glyph origin and baseline in pixels from the key's first full pixel
+    /// column and row, and whether it sits on the third row's wide keys
+    /// (148px). 0 px different on the iOS 27.2 simulator, 2026-12-13.
+    struct SymbolSpot { let face: SymbolFace; let x: Int; let baseline: Int; let wide: Bool }
+    static let appleSymbols: [String: SymbolSpot] = {
+        var t: [String: SymbolSpot] = [:]
+        func put(_ face: SymbolFace, _ base: Int, _ wide: Bool, _ pairs: [(String, Int)]) {
+            for (c, x) in pairs { t[c] = SymbolSpot(face: face, x: x, baseline: base, wide: wide) }
+        }
+        put(.upper, 84, false, [("1", 37), ("2", 32), ("3", 32), ("4", 31), ("5", 31), ("6", 31), ("7", 32),
+                                ("8", 30), ("9", 32), ("0", 31), (";", 41), ("\u{20B9}", 31), ("&", 28),
+                                ("\u{201D}", 36), ("%", 26), ("^", 38), ("$", 31), ("\u{00A3}", 31),
+                                ("\u{20AC}", 31), ("~", 31)])
+        put(.upper, 84, true, [("?", 57), ("!", 66), ("\u{2019}", 66)])
+        put(.upperCase, 84, false, [("-", 37), ("/", 39), ("(", 39), (")", 39), ("@", 23), ("[", 39), ("]", 39),
+                                    ("{", 39), ("}", 39), ("*", 31), ("+", 31), ("=", 31), ("\\", 39),
+                                    ("|", 39), ("<", 31), (">", 31), ("\u{2022}", 35)])
+        put(.lower27, 87, false, [(":", 41), ("#", 28)])
+        put(.lowerCase27, 93, false, [("_", 34)])
+        put(.lowerCase27, 93, true, [(".", 66), (",", 66)])
+        return t
+    }()
+    /// The third row's wide keys on the 123 pages: 148px at 3x.
+    static let appleWideKeyWidth: CGFloat = 148.0 / 3
+
+    /// What changes from one iPhone width to the next on iOS 27's keyboard
+    /// (the faces and sizes don't): each glyph's whole-pixel origin, the
+    /// baseline (3px lower on 45pt keys), shift and delete, the 123 pages'
+    /// wide keys, and how far the rows sit above the bottom of the view
+    /// iOS gives a keyboard. Each measured on that phone's simulator against
+    /// Apple's own keyboard, 0 px different (2026-12-13). A board is picked
+    /// by its letter key width, which only its screen width gives.
+    struct AppleBoard {
+        let screenWidth: CGFloat
+        let keyWidth: CGFloat
+        let wideKeyWidth: CGFloat
+        let sideKeyWidth: CGFloat
+        let baselineShift: Int
+        let rowLift: CGFloat
+        let letterX: [Character: Int]
+        let symbolX: [String: Int]
+    }
+    static let boards: [AppleBoard] = [
+        // 6.3-inch: iPhone 18 Pro, 17 (402pt).
+        AppleBoard(screenWidth: 402, keyWidth: 33.5, wideKeyWidth: 148.0 / 3, sideKeyWidth: 45.5,
+                   baselineShift: 0, rowLift: 0, letterX: appleOriginX,
+                   symbolX: appleSymbols.mapValues(\.x)),
+        // 6.9-inch: iPhone 18 Pro Max (440pt). Keys 111-112 x 135px; Apple's
+        // rows sit 7pt higher over the view's bottom than on the 402s.
+        AppleBoard(screenWidth: 440, keyWidth: 37.3, wideKeyWidth: 164.0 / 3, sideKeyWidth: 150.5 / 3,
+                   baselineShift: 3, rowLift: 7,
+            letterX: ["q": 35, "w": 30, "e": 36, "r": 42, "t": 45, "y": 39, "u": 34, "i": 48, "o": 35, "p": 34, "a": 37, "s": 37, "d": 36, "f": 44, "g": 34, "h": 36, "j": 47, "k": 37, "l": 48, "z": 37, "x": 39, "c": 37, "v": 38, "b": 36, "n": 35, "m": 23, "Q": 34, "W": 28, "E": 37, "R": 34, "T": 39, "Y": 37, "U": 32, "I": 48, "O": 34, "P": 35, "A": 35, "S": 35, "D": 35, "F": 38, "G": 33, "H": 34, "J": 39, "K": 35, "L": 40, "Z": 35, "X": 38, "C": 35, "V": 34, "B": 36, "N": 33, "M": 28],
+            symbolX: ["1": 43, "2": 38, "3": 37, "4": 35, "5": 37, "6": 37, "7": 36, "8": 37, "9": 37, "0": 35, "-": 43, "/": 45, ":": 46, ";": 46, "(": 45, ")": 44, "₹": 35, "&": 35, "@": 28, "”": 41, ".": 72, ",": 74, "?": 67, "!": 72, "’": 74, "[": 45, "]": 45, "{": 44, "}": 43, "#": 34, "%": 32, "^": 42, "*": 37, "+": 36, "=": 35, "_": 40, "\\": 45, "|": 44, "~": 36, "<": 37, ">": 36, "$": 35, "£": 37, "€": 36, "•": 39]),
+        // 6.5-inch: iPhone Air (420pt). Keys 105-106 x 135px, rows 7pt up.
+        AppleBoard(screenWidth: 420, keyWidth: 35.3, wideKeyWidth: 52, sideKeyWidth: 143.5 / 3,
+                   baselineShift: 3, rowLift: 7,
+            letterX: ["q": 32, "w": 27, "e": 33, "r": 39, "t": 42, "y": 36, "u": 31, "i": 45, "o": 32, "p": 31, "a": 34, "s": 34, "d": 33, "f": 41, "g": 31, "h": 33, "j": 44, "k": 34, "l": 45, "z": 34, "x": 36, "c": 34, "v": 35, "b": 33, "n": 32, "m": 20, "Q": 31, "W": 25, "E": 34, "R": 31, "T": 36, "Y": 34, "U": 29, "I": 45, "O": 31, "P": 32, "A": 32, "S": 32, "D": 32, "F": 35, "G": 30, "H": 31, "J": 36, "K": 32, "L": 37, "Z": 32, "X": 35, "C": 32, "V": 31, "B": 33, "N": 30, "M": 25],
+            symbolX: ["1": 40, "2": 35, "3": 34, "4": 32, "5": 34, "6": 34, "7": 33, "8": 34, "9": 34, "0": 32, "-": 40, "/": 42, ":": 43, ";": 43, "(": 42, ")": 41, "₹": 32, "&": 32, "@": 25, "”": 38, ".": 68, ",": 68, "?": 62, "!": 68, "’": 71, "[": 42, "]": 42, "{": 41, "}": 40, "#": 31, "%": 29, "^": 39, "*": 34, "+": 33, "=": 32, "_": 37, "\\": 42, "|": 41, "~": 33, "<": 34, ">": 33, "$": 32, "£": 34, "€": 33, "•": 36]),
+        // 6.1-inch: iPhone 17e (390pt). Keys 96-97 x 129px; like the 402s,
+        // Apple's rows reach 4pt under the view iOS gives a keyboard.
+        AppleBoard(screenWidth: 390, keyWidth: 32.3, wideKeyWidth: 143.0 / 3, sideKeyWidth: 131.5 / 3,
+                   baselineShift: 0, rowLift: 0,
+            letterX: ["q": 28, "w": 23, "e": 29, "r": 35, "t": 37, "y": 31, "u": 27, "i": 41, "o": 28, "p": 26, "a": 30, "s": 30, "d": 26, "f": 37, "g": 27, "h": 27, "j": 39, "k": 32, "l": 40, "z": 31, "x": 30, "c": 30, "v": 31, "b": 27, "n": 27, "m": 18, "Q": 26, "W": 21, "E": 30, "R": 27, "T": 32, "Y": 30, "U": 25, "I": 41, "O": 26, "P": 28, "A": 29, "S": 29, "D": 25, "F": 32, "G": 26, "H": 25, "J": 31, "K": 29, "L": 31, "Z": 29, "X": 28, "C": 28, "V": 27, "B": 28, "N": 24, "M": 22],
+            symbolX: ["1": 35, "2": 31, "3": 29, "4": 28, "5": 29, "6": 29, "7": 29, "8": 29, "9": 29, "0": 28, "-": 35, "/": 38, ":": 38, ";": 38, "(": 38, ")": 37, "₹": 28, "&": 27, "@": 20, "”": 33, ".": 62, ",": 64, "?": 54, "!": 63, "’": 62, "[": 37, "]": 38, "{": 37, "}": 36, "#": 26, "%": 24, "^": 34, "*": 30, "+": 29, "=": 28, "_": 32, "\\": 38, "|": 37, "~": 28, "<": 30, ">": 29, "$": 28, "£": 30, "€": 29, "•": 32]),
+        // iPhone Duo, inner screen (466pt; iOS hosts the keyboard in a 452pt
+        // window, KeyMetrics.screenBleed). Keys 119-120 x 135px, rows 7pt
+        // up, a mic in the bottom row. Its letters are resampled, not drawn
+        // at any size of the face, so they are Apple's pixels (AppleKeyIcon
+        // "glyph-…" overlays) and need no origins here.
+        AppleBoard(screenWidth: 466, keyWidth: 39.9, wideKeyWidth: 175.0 / 3, sideKeyWidth: 161.5 / 3,
+                   baselineShift: 3, rowLift: 7, letterX: [:], symbolX: [:]),
+    ]
+    static func board(keyWidth w: CGFloat) -> AppleBoard? {
+        boards.first { abs($0.keyWidth - w) < 0.35 }
+    }
+    static func board(screenWidth w: CGFloat) -> AppleBoard? {
+        boards.first { abs($0.screenWidth - w) < 0.5 }
+    }
+    /// Where Apple draws `text` in a key `keyWidth` wide: the glyph origin
+    /// and baseline in pixels from the key's first full pixel column and
+    /// row, or nil where no board was measured.
+    static func placement(_ text: String, keyWidth w: CGFloat) -> (x: Int, baseline: Int)? {
+        if let spot = appleSymbols[text] {
+            guard let b = boards.first(where: { abs((spot.wide ? $0.wideKeyWidth : $0.keyWidth) - w) < 0.35 }),
+                  let x = b.symbolX[text] else { return nil }
+            return (x, spot.baseline + b.baselineShift)
+        }
+        guard text.count == 1, let ch = text.first, let b = board(keyWidth: w), let x = b.letterX[ch] else { return nil }
+        return (x, appleBaseline + b.baselineShift)
+    }
     /// The key width the table was measured at (402pt screen).
     static let appleKeyWidth: CGFloat = 33.5
 }

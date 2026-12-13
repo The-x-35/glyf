@@ -9,6 +9,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbReturnHeld()
     func kbGlobe(event: UIEvent?, key: KeyView, longPress: Bool)
     func kbOpenEmoji()
+    func kbMic()
     /// A space-bar glide started / moved / ended. Moves are in grapheme
     /// clusters (negative = left); the VC maps them to UTF-16 for the proxy.
     func kbCursorGlideBegan()
@@ -153,7 +154,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         keys = []
         let s = SettingsStore.current
         rows = KeyboardLayout.rows(mode: mode, numberRow: s.numberRow && mode == .letters,
-                                   globe: needsGlobe, context: context,
+                                   globe: needsGlobe,
+                                   context: KeyboardLayout.rowContext(context, contextKeys: s.contextKeys == true),
                                    letters: LetterLayout(id: s.keyLayout),
                                    comma: s.commaKey == true, period: s.periodKey == true)
         for row in rows {
@@ -688,6 +690,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             delegate?.kbGlobe(event: event, key: kv, longPress: false)
         case .emoji:
             delegate?.kbOpenEmoji()
+        case .mic:
+            delegate?.kbMic()
         case .delete:
             break // handled on touch-down
         }

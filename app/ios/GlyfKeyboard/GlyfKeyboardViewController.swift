@@ -243,8 +243,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
         }
         // The key region is the system keyboard's own, which is taller on
         // Plus/Max-class phones — never a number baked in for one device.
-        let w = view.bounds.width > 0 ? view.bounds.width
-                                      : UIScreen.main.bounds.width
+        // The keys' own width: the content's, which reaches past a view iOS
+        // narrowed (the iPhone Duo).
+        let w = content.bounds.width > 0 ? content.bounds.width
+              : view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let base = Glass.keysHeight(width: w)
         // A digit pad is Apple's four rows whatever the number-row setting.
         let numberRow = SettingsStore.current.numberRow && !keyboardView.context.isPad
@@ -455,7 +457,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // in auto the host's sheet is right and nothing is painted.
         forcedSheet = (pref != "auto" && dark != hostDark) ? Glass.sheetPaint(dark: dark) : nil
         backdrop?.backgroundColor = forcedSheet ?? .clear
-        if Glass.isDark != dark || Glass.keyTheme != theme
+        let brand = Glass.brandColor(SettingsStore.current.brandColor)
+        let brandChanged = Glass.brand?.cgColor != brand?.cgColor
+        Glass.brand = brand
+        if brandChanged || Glass.isDark != dark || Glass.keyTheme != theme
             || Glass.themeBg != bg || Glass.keyBorders != borders
             || Glass.themeDim != dim || Glass.skin?.id != skin?.id {
             Glass.isDark = dark
@@ -533,6 +538,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
+        sideInsets()
         // Turned on its side, or back: the rows change height with it.
         if didBuild, previous?.verticalSizeClass != traitCollection.verticalSizeClass {
             applySurfaceLayout(animated: false)
@@ -778,15 +784,54 @@ final class GlyfKeyboardViewController: UIInputViewController {
         }
     }
 
+    private lazy var contentLeading = content.leadingAnchor.constraint(equalTo: view.leadingAnchor)
+    private lazy var contentTrailing = content.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+
+    /// The safe area's side insets only on its side (KeyMetrics.sideInsets).
+    /// On the iPhone Duo iOS hosts the keyboard in a window 7pt narrower
+    /// than the screen on each side (452 of 466pt), while Apple's own keys
+    /// run edge to edge: there the keys are laid out across the screen's
+    /// width, reaching past the window, so each sits where Apple's does and
+    /// only the outer half point of q and p falls outside it (27.2 sim,
+    /// 2026-12-13).
+    private func sideInsets() {
+        let sideways = traitCollection.verticalSizeClass == .compact
+        let insets = KeyMetrics.sideInsets(safeArea: view.safeAreaInsets, sideways: sideways)
+        var left = insets.left, right = insets.right
+        if !sideways, traitCollection.userInterfaceIdiom == .phone, let window = view.window {
+            let bleed = KeyMetrics.screenBleed(screenWidth: window.screen.bounds.width,
+                                               windowWidth: window.bounds.width)
+            if bleed > 0 {
+                left = -bleed
+                right = -bleed
+                view.clipsToBounds = false
+            }
+        }
+        if contentLeading.constant != left { contentLeading.constant = left }
+        if contentTrailing.constant != -right { contentTrailing.constant = -right }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        sideInsets()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        sideInsets()
+    }
+
     private func build() {
         content.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(content)
         NSLayoutConstraint.activate([
-            // Within the safe area: on its side an iPhone's corners and
-            // Dynamic Island would cover the outermost keys (Apple's keys
-            // stop short of them too). Portrait has no side insets.
-            content.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            // Edge to edge, like Apple's keys; on its side an iPhone's corners
+            // and Dynamic Island would cover the outermost keys, so there the
+            // safe area's side insets come back (sideInsets()). The iPhone
+            // Duo reports side insets upright too, and Apple's keys ignore
+            // them (27.2 sim, 2026-12-13).
+            contentLeading,
+            contentTrailing,
             // Bottom-anchored; the top edge floats — dead space stays clear.
             content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
@@ -2008,8 +2053,14 @@ final class GlyfKeyboardViewController: UIInputViewController {
                               indianGrouping: (SettingsStore.current.region ?? "IN") == "IN",
                               region: SettingsStore.current.region ?? Locale.current.region?.identifier,
                               linkContext: String(before.suffix(2048)))
+        // "glyf" just typed: offer to share Glyf's link (Arpit, 2026-12-13),
+        // on every plan, unless the app's switch is off.
+        if chip == nil, paste == nil, ShareGlyf.offer(before: before) {
+            chip = .action(label: "Share Glyf", query: "", intent: "shareglyf")
+        }
         if freeStrip {
-            if let c = chip, !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]) {
+            if let c = chip, !Self.isShareChip(c),
+               !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]) {
                 chip = nil
             }
             cancelSuggestion()
@@ -2856,6 +2907,12 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
         setSurface(.emoji)
     }
 
+    /// The mic beside space (where Apple puts dictation, on the iPhone Duo):
+    /// Glyf's voice typing, behind the plan like the menu's Voice.
+    func kbMic() {
+        openTool("dictation")
+    }
+
     // MARK: Cursor glide (space-bar trackpad)
 
     func kbCursorGlideBegan() {
@@ -3621,6 +3678,10 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             shell?.push("crypto")
         case "calendar": setSurface(.connector("calendar"))
         case "games": setSurface(.games)
+        case "share":
+            // A keyboard shares by typing: the link goes into the chat.
+            setSurface(.none)
+            textDocumentProxy.insertText(ShareGlyf.text(before: beforeContext ?? ""))
         case "vault", "glyfs", "settings", "tempmail", "style":
             if id == "style" {
                 let picked = textDocumentProxy.selectedText ?? ""
@@ -3869,6 +3930,11 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         if case .action(_, _, "meet") = chip {
             toolbar.showSmart(nil)
             insertMeetLink()
+            return
+        }
+        if case .action(_, _, "shareglyf") = chip {
+            toolbar.showSmart(nil)
+            textDocumentProxy.insertText(ShareGlyf.text(before: beforeContext ?? ""))
             return
         }
         if case .action(_, let query, let intent) = chip, intent == "upi" || intent == "upiqr" {
@@ -5179,6 +5245,11 @@ extension GlyfKeyboardViewController {
     /// The strip's Pay chip for a copied payment: a UPI ID or upi:// link in
     /// the copy, or a freshly copied picture (a QR to read on tap; reading it
     /// is what asks iOS for the paste). nil leaves the strip as it was.
+    static func isShareChip(_ chip: Smart.Chip) -> Bool {
+        if case .action(_, _, "shareglyf") = chip { return true }
+        return false
+    }
+
     func upiChip(current: Smart.Chip?, paste: String?, tailEmpty: Bool) -> Smart.Chip? {
         guard UpiPaySurface.available, Entitlements.allows("pay"), hasFullAccess else { return nil }
         if fieldHint(emptyField: tailEmpty).kind == "email" { return nil }

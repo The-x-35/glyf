@@ -126,6 +126,7 @@ final class GlyfToolbar: UIView {
         "settings": "gearshape",
         "calculator": "plus.forwardslash.minus",
         "crypto": "bitcoinsign.circle",
+        "share": "square.and.arrow.up",
     ]
 
     /// The tools the strip shows, in its order. The g menu offers the rest:
@@ -140,6 +141,7 @@ final class GlyfToolbar: UIView {
         switch id {
         case "pay": return walletOn || UpiPaySurface.available
         case "crypto": return SettingsStore.current.cryptoApp != false
+        case "share": return ShareGlyf.on
         default: return true
         }
     }

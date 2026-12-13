@@ -24,7 +24,7 @@ class TourCoachOverlay(private val density: Float) : Drawable() {
     var label: String = ""
         set(value) { field = value; invalidateSelf() }
 
-    private val accent = Color.rgb(0x7C, 0x5C, 0xFF)
+    private val accent = Glass.accentPrimary
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
@@ -32,10 +32,10 @@ class TourCoachOverlay(private val density: Float) : Drawable() {
     }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accent
-        setShadowLayer(7f * density, 0f, 3f * density, Color.argb(110, 0x7C, 0x5C, 0xFF))
+        setShadowLayer(7f * density, 0f, 3f * density, Glass.withAlpha(accent, 110 / 255f))
     }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Glass.onAccent
         textSize = 13f * density
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textAlign = Paint.Align.CENTER

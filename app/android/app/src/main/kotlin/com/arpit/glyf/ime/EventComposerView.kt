@@ -83,7 +83,7 @@ class EventComposerView(
     val editingTitle: Boolean get() = editing != null
     private var picking: Int = 0          // 0 none, 1 starts, 2 ends
 
-    private val accent = Color.rgb(0x7C, 0x5C, 0xFF)
+    private val accent get() = Glass.accentPrimary
     private fun dp(v: Float) = v * resources.displayMetrics.density
     private fun dpi(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun soft(alpha: Int) =

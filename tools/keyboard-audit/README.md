@@ -28,3 +28,33 @@ They run on the simulator with iOS's own renderer:
   - Compile with swiftc.
   - Take Apple's reference from its English (US) keyboard in the same field and shift state.
   - A reinstall flips the simulator back to Apple's keyboard.
+
+## Every iPhone size, unattended (2026-12-13)
+
+`./build.sh` compiles the Swift tools into `bin/` (git-ignored). Then, one simulator at a time:
+
+- `simsetup.sh <udid>`: boots it with Apple's English (US) keyboard, Emoji and Glyf, installs the app, opens Messages.
+- `capture.sh <udid> <dir> [apple|glyf]`: runs `GlyfM0UITests/KeyboardAuditUITests` (build-for-testing, install, kill the stale keyboard process, test) and screenshots both boards in five states, light and dark. The test asks for each appearance through `dir/.want-<look>` and the script answers with `simctl ui appearance`; XCUIDevice can't switch it, and xcodebuild resets it.
+- `fitall.sh <udid> <dir>`: fits every letter and symbol on Apple's captures.
+- `mkboard.sh <dir>`: writes the size's position tables (`dir/tables.swift`, pasted into `KeyLetterFace.boards`) and cuts its icons, which are size-tagged, into `GlyfKeyboard/AppleKeys`.
+- `audit.sh <dir>`: compares Apple's key boxes with Glyf's and reports per-key pixel differences for every state.
+
+### What changes per size
+
+Each size is an `AppleBoard`, picked by letter key width:
+
+| Phone | Width | Keys | Side keys | Rows |
+|---|---|---|---|---|
+| 17e | 390pt | 96-97 x 129px | 43.83pt | 4pt high (iOS limit) |
+| 17, 18 Pro | 402pt | 100-101 x 129px | 45.5pt | 4pt high (iOS limit) |
+| Air | 420pt | 105-106 x 135px | 47.83pt | exact (7pt lift) |
+| 18 Pro Max | 440pt | 111-112 x 135px | 50.17pt | exact (7pt lift) |
+| Duo, inner screen | 466pt | 119-120 x 135px | 53.83pt | exact (7pt lift) |
+
+- **Faces:** the same on every size. Lowercase is 25pt, capitals 23pt. Symbols use the capitals' face, the same with the `case` feature, or the lowercase face at 27pt. Only the whole-pixel origins move, and 135px keys put the baseline 3px lower.
+- **Dark keys:** white at 41/255 over iOS's translucent sheet (#464646 over #222223, #444444 over #202020), so the dark face, corners and icons are drawn as white coverage. Corner ties go to the conversation sheet.
+- **The Duo:**
+  - iOS hosts its keyboard in a 452pt window on a 466pt screen, so the keys reach past it (`KeyMetrics.screenBleed`). The outer half point of the edge keys is lost.
+  - Its board is resampled, so letters and symbols are Apple's own pixels (`glyph-<hex>` overlays), with corners of its own.
+  - Its bottom row is 123 · globe · emoji · space · mic · return.
+- **Not measured:** the Duo's outer screen. It needs a posture switch, which the simulator MCP does and simctl doesn't.

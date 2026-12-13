@@ -103,6 +103,13 @@ class GlyfKeyboardView(
     var letterLayout = LetterLayout.QWERTY
     var commaKey = false
     var periodKey = false
+    /** Email, web address and search fields' own keys beside space (@ and
+     *  ".", or ".", "/" and ".com"); off, they get the plain row. */
+    var contextKeys = true
+    /** The brand colour (the `brandColor` setting, BrandColor): the primary
+     *  return, bound-key dots, the hold ring, the press balloon's tint. */
+    var brand = BrandColor.DEFAULT
+        set(value) { field = value; invalidate() }
     var isDark = false
     var keyTheme = "site"
     var themeBg = ""          // "" | color:#RRGGBB | grad:<id>
@@ -201,16 +208,19 @@ class GlyfKeyboardView(
             /**
              * iOS's keyboard on the system sheet (GlassTokens.swift), the
              * default look on both phones (Arpit, 2026-09-30: "i need it
-             * similar in everything as a brand identity it is"): the sheet
-             * #E2E4E8 with white keys in light, #1B1B1D with #404041 keys in
-             * dark, every key one colour (iOS 26's), black or white glyphs,
-             * a press darkened 14% towards the glyph, and no edge under them.
+             * similar in everything as a brand identity it is"): iOS 27's
+             * colours from AppleKeyStyle (#E2E3E8 with white keys in light),
+             * every key one colour, black or white glyphs,
+             * Apple's pressed shade, and no edge under them.
              */
             fun ios(dark: Boolean): KeyPalette {
-                val board = if (dark) Color.rgb(0x1B, 0x1B, 0x1D) else Color.rgb(0xE2, 0xE4, 0xE8)
-                val key = if (dark) Color.rgb(0x40, 0x40, 0x41) else Color.WHITE
-                val ink = if (dark) Color.WHITE else Color.BLACK
-                val pressed = blend(key, ink, 0.14f)
+                // iOS 27's board, kept in AppleKeyStyle (Arpit, 2026-12-13).
+                val board = AppleKeyStyle.board(dark)
+                val key = AppleKeyStyle.key(dark)
+                val ink = AppleKeyStyle.ink(dark)
+                // iOS 27's own pressed shade: #DBDBDB light, #3C3C3C dark
+                // (darker than the key, not lighter).
+                val pressed = AppleKeyStyle.keyPressed(dark)
                 return KeyPalette(board = board, key = key, keyPressed = pressed,
                     fn = key, fnPressed = pressed, ink = ink,
                     inkSoft = blend(ink, board, if (dark) 0.40f else 0.42f),
@@ -329,17 +339,6 @@ class GlyfKeyboardView(
         const val GLIDE_DECODE_MS = 90L
         /** How long a point stays in the glide's ribbon. */
         const val TRAIL_LIFE_MS = 450L
-
-        /** A tablet's row height from its width (an iPad's 66 at 768 dp,
-         *  88 at 1024), between AOSP's sw600 and sw768 keyboards. */
-        fun tabletPitchDp(screenWidthDp: Float) = (0.086f * screenWidthDp).coerceIn(56f, 88f)
-
-        /** How wide a tablet's keyboard grows: letter keys no wider than 1.5
-         *  times their height (Gboard splits beyond that), centred. */
-        fun tabletContentDp(screenWidthDp: Float): Float {
-            val pitch = tabletPitchDp(screenWidthDp)
-            return minOf(screenWidthDp, 10f * (1.5f * 0.8f * pitch + 0.11f * pitch) + 13f)
-        }
 
         /** The website's two board colours (--kb). */
         val SITE_BOARD_LIGHT = Color.rgb(0xD5, 0xD8, 0xDE)
@@ -464,7 +463,7 @@ class GlyfKeyboardView(
     private fun dp(v: Float) = v * density
 
     fun rebuild() {
-        rows = KeyboardLayout.rows(mode, numberRow && mode == Mode.LETTERS, kContext, letterLayout, commaKey, periodKey)
+        rows = KeyboardLayout.rows(mode, numberRow && mode == Mode.LETTERS, kContext, letterLayout, commaKey, periodKey, contextKeys)
         keysDirty = true
         requestLayout()
         invalidate()
@@ -477,7 +476,7 @@ class GlyfKeyboardView(
 
     // MARK: palette (mirrors GlassTokens)
 
-    private val accent = Color.parseColor("#7C5CFF")
+    private val accent get() = brand
 
     private fun keyFill(isPressed: Boolean, isFn: Boolean = false): Int = when {
         solidLook -> palette().let {
@@ -544,23 +543,39 @@ class GlyfKeyboardView(
      *  phone on its side from its height; and never so tall that the strip,
      *  the keys and the bar under them take more than half the screen. */
     private fun rowPitchDp(w: Int): Float {
-        val cfg = resources.configuration
-        val hDp = cfg.screenHeightDp.toFloat().takeIf { it > 0 } ?: 800f
-        val pitch = when {
-            sideways -> (0.10f * hDp).coerceIn(34f, 40f)
-            tablet -> tabletPitchDp(cfg.screenWidthDp.toFloat())
-            else -> 54f + 2f * ((w / density - 402f) / 12f).coerceIn(0f, 1f)
+        if (sideways) {
+            val hDp = resources.configuration.screenHeightDp.toFloat().takeIf { it > 0 } ?: 800f
+            return (0.10f * hDp).coerceIn(34f, 40f)
         }
-        if (sideways) return pitch
+        return appleMetrics(w).rowPitch
+    }
+
+    /** iOS 27's board scaled to this screen (AppleKeyStyle, Arpit
+     *  2026-12-13: Apple's design on every Android size): its 54 rows,
+     *  margins, gaps, keys and letters times the width over 402, held
+     *  between 0.8 and 1.2, never taller than half the screen with the strip
+     *  and the bar under it, and on a wide screen keys no wider than 1.6
+     *  times their height, centred. Phones, foldables and tablets alike; a
+     *  phone on its side keeps its short rows. */
+    private fun appleMetrics(w: Int): AppleKeyStyle.Metrics {
+        val hDp = resources.configuration.screenHeightDp.toFloat().takeIf { it > 0 } ?: 800f
         val rows = 4f + (if (numberRow && !kContext.isPad) 1f else 0f)
         val room = 0.5f * hDp - 50f - 54f
-        return minOf(pitch, maxOf(44f, room / rows))
+        return AppleKeyStyle.metrics(w / density, maxOf(44f, room / rows))
     }
+
+    /** The corner and letter sizes for the keys as placed (layoutKeys). */
+    private var keyRadiusPx = 0f
+    private var lowerLetterDp = AppleKeyStyle.LOWER_SIZE
+    private var upperLetterDp = AppleKeyStyle.UPPER_SIZE
+    /** Shift, delete, return, the smiley and "123" grow and shrink with
+     *  the keys on Apple's board (1 on a digit pad and a phone on its side). */
+    private var glyphScale = 1f
 
     private fun layoutKeys() {
         keyRects.clear()
         keyRowOf.clear()
-        if (rows.isEmpty()) rows = KeyboardLayout.rows(mode, numberRow && mode == Mode.LETTERS, kContext, letterLayout, commaKey, periodKey)
+        if (rows.isEmpty()) rows = KeyboardLayout.rows(mode, numberRow && mode == Mode.LETTERS, kContext, letterLayout, commaKey, periodKey, contextKeys)
         if (rows.isEmpty() || width == 0 || height == 0) return
         keysDirty = false
         // iOS's grid (KeyboardLayout.frames): Apple's constant margins and
@@ -568,20 +583,38 @@ class GlyfKeyboardView(
         // what the fixed ones leave.
         val isPad = kContext.isPad
         val rowH = height / rows.size.toFloat()
-        // A tablet's gaps grow with its rows (AOSP's sw600 proportions).
-        val hGap = if (tablet && !isPad) rowH * 0.11f else dp(if (isPad) 6.5f else 6f)
-        val margin = dp(if (isPad) 5.5f else 6.5f)
-        // A digit pad on a tablet keeps a phone pad's width, centred.
-        val padW = if (isPad && tablet) minOf(width - margin * 2, dp(480f)) else width - margin * 2
+        // Apple's board scaled to the screen; a digit pad and a phone on its
+        // side keep their own.
+        val apple = if (!isPad && !sideways) appleMetrics(width) else null
+        val hGap = apple?.let { dp(it.gap) } ?: dp(if (isPad) 6.5f else 6f)
+        val margin = apple?.let { dp(it.margin) } ?: dp(if (isPad) 5.5f else 6.5f)
+        // A wide screen's board stops growing and sits centred; a digit pad
+        // on a tablet keeps a phone pad's width, centred.
+        val padW = when {
+            apple != null -> minOf(width.toFloat(), dp(apple.contentWidth)) - margin * 2
+            isPad && tablet -> minOf(width - margin * 2, dp(480f))
+            else -> width - margin * 2
+        }
         val inset = (width - margin * 2 - padW) / 2f
         val availW = padW
         val columns = if (isPad) 3f else 10f
         val pitch = (availW + hGap) / columns
         val unitW = pitch - hGap
-        // Short rows (a phone on its side) close the gap up.
-        val vGap = if (tablet && !isPad) rowH * 0.2f else if (rowH / density < 45f) dp(8f) else dp(11f)
-        val keyH = if (isPad) min(rowH, dp(rowPitchDp(width))) - dp(6f) else rowH - vGap
+        // Apple's 43 of every 54; short rows (a phone on its side) close
+        // the gap up.
+        val keyH = when {
+            isPad -> min(rowH, dp(rowPitchDp(width))) - dp(6f)
+            apple != null -> rowH * AppleKeyStyle.KEY_HEIGHT / AppleKeyStyle.ROW_PITCH
+            rowH / density < 45f -> rowH - dp(8f)
+            else -> rowH - dp(11f)
+        }
         val gapV = rowH - keyH
+        // Apple's 8.3 corner and 25 / 23 letters, with the key's height.
+        val k = keyH / dp(AppleKeyStyle.KEY_HEIGHT)
+        keyRadiusPx = dp(AppleKeyStyle.RADIUS) * k
+        lowerLetterDp = (AppleKeyStyle.LOWER_SIZE * k).coerceIn(19f, 30f)
+        upperLetterDp = lowerLetterDp * AppleKeyStyle.UPPER_SIZE / AppleKeyStyle.LOWER_SIZE
+        glyphScale = if (apple != null) k.coerceIn(0.8f, 1.2f) else 1f
         keyPitchPx = pitch
         rowPitchPx = rowH
 
@@ -596,9 +629,9 @@ class GlyfKeyboardView(
             for (key in row) {
                 val units = if (key.units < 0) flexUnits else key.units
                 val block = units * pitch - hGap
-                // shift, delete and the mode key sit at 1.35 letters, which
-                // leaves the wider gap iOS draws beside them.
-                val w = if (key.sideKey) unitW * 1.35f else block
+                // shift, delete and the mode key sit at Apple's 45.5 to a
+                // letter's 33.5, which leaves the wider gap iOS draws beside them.
+                val w = if (key.sideKey) unitW * AppleKeyStyle.SIDE_RATIO else block
                 val left = if (key.gapLeading) x + block - w else x
                 keyRects.add(key to RectF(left, y, left + w, y + keyH))
                 keyRowOf.add(r)
@@ -648,10 +681,11 @@ class GlyfKeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         val keys = placed()
-        // iOS's keys: 9.5 corners on every key (Glass.radiusKey).
-        val radius = dp(9.5f)
+        // iOS 27's keys: 8.3 corners at 43 tall, no shadow, no border.
+        val radius = keyRadiusPx
         val v = sv
         dotPaint.color = v?.boundDot ?: accent
+        ringPaint.color = accent
         if (v != null) themeFaces.use(skin, isDark)
         // A theme's glows only while animations are on (Reduce Motion, §4.1).
         val glows = v != null && v.shadow.radius > 0 && android.provider.Settings.Global.getFloat(
@@ -688,20 +722,21 @@ class GlyfKeyboardView(
                 if (!roundCap) drawSkinShadow(canvas, rect, radius, v.shadow, glows)
                 themeFaces.drawKey(canvas, rect, radius, face, faceFill, v, cls, ornamentOn(key, cls), keyFace())
             } else if (glowKey) {
-                shadowPaint.color = Color.argb(34, 124, 92, 255)
+                shadowPaint.color = BrandColor.withAlpha(accent, 34 / 255f)
                 val halo2 = RectF(rect.left - dp(2f), rect.top,
                     rect.right + dp(2f), rect.bottom + dp(4.5f))
                 canvas.drawRoundRect(halo2, radius + dp(2f), radius + dp(2f), shadowPaint)
-                shadowPaint.color = Color.argb(70, 124, 92, 255)
+                shadowPaint.color = BrandColor.withAlpha(accent, 70 / 255f)
                 val halo1 = RectF(rect.left, rect.top + dp(1f),
                     rect.right, rect.bottom + dp(2.5f))
                 canvas.drawRoundRect(halo1, radius, radius, shadowPaint)
-                keyPaint.color = if (isDark) Color.rgb(92, 87, 122)
-                                 else Color.rgb(246, 244, 255)
+                keyPaint.color = if (isDark) BrandColor.mix(accent, Color.BLACK, 0.45f)
+                                 else BrandColor.mix(accent, Color.WHITE, 0.92f)
             } else if (blue) {
-                // Apple's #007AFF (#0A84FF dark), 18% darker pressed.
-                val base = if (isDark) Color.rgb(10, 132, 255) else Color.rgb(0, 122, 255)
-                keyPaint.color = if (isPressed) KeyPalette.blend(base, Color.BLACK, 0.18f) else base
+                // Where Apple draws its blue, the brand (Arpit, 2026-12-13:
+                // "instead of blue etc use our purple branding colour"),
+                // 18% darker pressed.
+                keyPaint.color = if (isPressed) BrandColor.pressed(accent) else accent
             } else {
                 // iOS 26: every key one colour, flat. Other looks keep the
                 // website's hard 2dp edge under each key.
@@ -728,7 +763,7 @@ class GlyfKeyboardView(
                 // the tour waits on this key.
                 val phase = (android.os.SystemClock.uptimeMillis() % 1400) / 700f
                 val a = if (phase < 1f) 1f - phase * 0.75f else 0.25f + (phase - 1f) * 0.75f
-                strokePaint.color = Color.argb((255 * a).toInt(), 0x7C, 0x5C, 0xFF)
+                strokePaint.color = BrandColor.withAlpha(accent, a)
                 strokePaint.strokeWidth = dp(2.5f)
                 val ring = RectF(rect).apply { inset(-dp(3f), -dp(3f)) }
                 canvas.drawRoundRect(ring, radius + dp(3f), radius + dp(3f), strokePaint)
@@ -770,7 +805,9 @@ class GlyfKeyboardView(
         // KeyView.showPreview (measured on Apple's keyboard, 2026-10-17).
         val p = pressed
         val pr = pressedRect
-        if (p?.char != null && p.char.length == 1 && !p.pad && pr != null && !longPressFired && !trackpadLook) {
+        // A key bound to a Glyf tool shows no balloon: its hold is the tool's.
+        val boundLive = p?.char != null && bindings.containsKey(p.char) && listener.bindingsLive()
+        if (p?.char != null && p.char.length == 1 && !p.pad && pr != null && !longPressFired && !trackpadLook && !boundLive) {
             drawCallout(canvas, p, pr, radius)
         }
 
@@ -797,7 +834,7 @@ class GlyfKeyboardView(
                     keyPaint.color = v?.returnPrimary?.fill ?: accent
                     canvas.drawRoundRect(cell, dp(7f), dp(7f), keyPaint)
                 }
-                textPaint.color = if (i == accentIndex) (v?.returnPrimary?.glyph ?: Color.WHITE)
+                textPaint.color = if (i == accentIndex) (v?.returnPrimary?.glyph ?: BrandColor.onBrand(accent))
                                   else (v?.popupText ?: ink())
                 canvas.drawText(option, cell.centerX(), cell.centerY() + textPaint.textSize * 0.36f, textPaint)
             }
@@ -896,20 +933,26 @@ class GlyfKeyboardView(
             themeFaces.drawCallout(canvas, path, v.style.letter, v.letter.fill)
             setLegend(v.style.legend, v.letter.fill)
         } else {
-            keyPaint.color = if (solidLook) palette().key else if (isDark) Color.rgb(107, 107, 112) else Color.WHITE
+            // Glyf's balloon: the key's fill with a breath of the brand in
+            // it, and the letter in the brand where it reads (3:1), else ink.
+            val fill = if (solidLook) palette().key else if (isDark) Color.rgb(107, 107, 112) else Color.WHITE
+            keyPaint.color = BrandColor.mix(fill, accent, if (isDark) 0.16f else 0.07f)
             canvas.drawPath(path, keyPaint)
             legendOn = null
         }
 
         // The key's own letter size (drawFace), half again; a shortened
         // bulb takes a smaller one.
-        val letter = (0.51f * k.height() / density).coerceIn(20f, 30f)
-        val keySize = dp(if (shifted) letter * 20f / 22f else letter)
+        val keySize = dp(if (shifted) upperLetterDp else lowerLetterDp)
         val fit = min(1f, (neckTop - bulbTop) / (fullRise - dp(15f) * s))
-        textPaint.color = v?.keyText ?: ink()
+        val balloonInk = if (v == null && !isDark && BrandColor.contrast(accent, keyPaint.color) >= 3.0) accent
+                         else if (v == null && isDark && BrandColor.contrast(BrandColor.mix(accent, Color.WHITE, 0.55f), keyPaint.color) >= 3.0)
+                             BrandColor.mix(accent, Color.WHITE, 0.55f)
+                         else null
+        textPaint.color = v?.keyText ?: balloonInk ?: ink()
         textPaint.typeface = keyFace()
         textPaint.letterSpacing = 0f
-        textPaint.textSize = keySize * 1.5f * maxOf(0.82f, fit)
+        textPaint.textSize = keySize * AppleKeyStyle.CALLOUT_LETTER * maxOf(0.82f, fit)
         legendText(canvas, display(key), (bx0 + bx1) / 2, bulbTop + (fullRise - baselineRise) * fit)
     }
 
@@ -927,11 +970,18 @@ class GlyfKeyboardView(
         if (v != null && !key.bare && !key.pad && !key.disabled)
             setLegend(if (key.id == "return") v.style.returnLegend else v.style.legend, faceFill)
         else legendOn = null
-        when (key.id) {
-            "shift" -> { glyphLegend(canvas, rect) { drawShift(canvas, rect) }; return }
-            "return" -> { glyphLegend(canvas, rect) { drawReturn(canvas, rect) }; return }
-            "delete" -> { glyphLegend(canvas, rect) { drawDelete(canvas, rect, big = key.pad) }; return }
-            "emojikey" -> { glyphLegend(canvas, rect) { drawSmiley(canvas, rect) }; return }
+        if (key.id == "shift" || key.id == "return" || key.id == "delete" || key.id == "emojikey") {
+            val k = if (key.pad) 1f else glyphScale
+            canvas.save()
+            canvas.scale(k, k, rect.centerX(), rect.centerY())
+            when (key.id) {
+                "shift" -> glyphLegend(canvas, rect) { drawShift(canvas, rect) }
+                "return" -> glyphLegend(canvas, rect) { drawReturn(canvas, rect) }
+                "delete" -> glyphLegend(canvas, rect) { drawDelete(canvas, rect, big = key.pad) }
+                else -> glyphLegend(canvas, rect) { drawSmiley(canvas, rect) }
+            }
+            canvas.restore()
+            return
         }
         if (key.pad) { drawPadFace(canvas, key, rect, ink); return }
         val label: String = when {
@@ -941,14 +991,12 @@ class GlyfKeyboardView(
                 key.char
             }
             key.char != null -> {
-                // Same optical size as the iOS build (a letter fills about
-                // half the key's height), so the two keyboards are twins —
-                // and, like the system keyboards, capitals are drawn smaller
-                // (22:25 on iOS) so both cases read as one size. Taller keys
-                // (a tablet) take bigger letters, up to 30.
-                val letter = (0.51f * rect.height() / density).coerceIn(20f, 30f)
-                textPaint.textSize = dp(if (shifted) letter * 20f / 22f else letter)
-                display(key)
+                // iOS 27's letters (AppleKeyStyle): 25 lowercase, 23
+                // capitals at 43 tall, regular weight, with the key's height;
+                // the baseline 28/43 of the key down from its top.
+                textPaint.textSize = dp(if (shifted) upperLetterDp else lowerLetterDp)
+                legendText(canvas, display(key), rect.centerX(), rect.top + rect.height() * AppleKeyStyle.BASELINE)
+                return
             }
             key.id == "space" -> {
                 // The "glyf" watermark: the key's glyph colour at 40%, in
@@ -961,7 +1009,7 @@ class GlyfKeyboardView(
             key.id.startsWith("mode:") -> {
                 // Apple's "123" and "ABC" at 18pt, "#+=" at 13pt.
                 val m = key.id.removePrefix("mode:")
-                textPaint.textSize = dp(if (m == "#+=") 12f else 16f)
+                textPaint.textSize = dp(if (m == "#+=") 12f else 16f) * glyphScale
                 m
             }
             else -> ""
@@ -1096,7 +1144,7 @@ class GlyfKeyboardView(
     private fun drawReturn(canvas: Canvas, rect: RectF) {
         val cx = rect.centerX(); val cy = rect.centerY()
         glyphPaint.style = Paint.Style.STROKE
-        glyphPaint.color = if (primaryReturn && sv == null) Color.WHITE else faceInk
+        glyphPaint.color = if (primaryReturn && sv == null) BrandColor.onBrand(accent) else faceInk
         when (returnAction) {
             android.view.inputmethod.EditorInfo.IME_ACTION_GO -> {
                 glyphPaint.strokeWidth = glyphK * dp(1.9f)

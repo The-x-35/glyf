@@ -13,7 +13,7 @@ package com.arpit.glyf.ime
 object Entitlements {
 
     /** Tools a free plan opens (features.json tools.free). */
-    val FREE_TOOLS = listOf("calculator", "vault", "settings", "ask", "rewrite")
+    val FREE_TOOLS = listOf("calculator", "vault", "settings", "ask", "rewrite", "share")
 
     /** What else a free plan keeps (features.json features.free). */
     val FREE_FEATURES = listOf("typing", "autocorrect", "prediction", "glide", "emoji")

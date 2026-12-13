@@ -12,6 +12,7 @@ struct KeySpec: Equatable {
         case globe                 // never rebound (§1.4)
         case mode(String)          // "123" | "ABC" | "#+="
         case emoji
+        case mic                   // Glyf's voice typing, where Apple has dictation
     }
 
     var kind: Kind
@@ -54,6 +55,7 @@ struct KeySpec: Equatable {
         case .globe: return "globe"
         case .mode(let m): return "mode:\(m)"
         case .emoji: return "emojikey"
+        case .mic: return "mic"
         }
     }
 }
@@ -141,6 +143,17 @@ enum KeyboardLayout {
         ".": ["…"],
     ]
 
+    /// The field type the bottom row is drawn for. With the @ and .com keys
+    /// off (the iPhone default, Arpit 2026-12-13) email, web, search and
+    /// twitter fields get a text field's row; pads stay pads.
+    static func rowContext(_ context: KeyboardContext, contextKeys: Bool) -> KeyboardContext {
+        if contextKeys || context.isPad { return context }
+        switch context {
+        case .email, .url, .webSearch, .twitter: return .text
+        default: return context
+        }
+    }
+
     /// `letters` is the picked letter layout; `comma` and `period` put those
     /// keys either side of the space bar on the letters (Gboard's "Comma
     /// key" and "Period key"), each a bottom-row key wide, taken from the
@@ -166,7 +179,11 @@ enum KeyboardLayout {
                                     comma: comma, period: period))
         case .symbols1:
             result.append("1234567890".map { key(String($0)) })
-            result.append(["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""].map { key($0) })
+            result.append(["-", "/", ":", ";", "(", ")", localCurrency, "&", "@", "\""].map { c -> KeySpec in
+                // The currency key holds the others, whichever it is.
+                guard c == localCurrency else { return key(c) }
+                return KeySpec(kind: .char(c), accents: (["$"] + (accents["$"] ?? [])).filter { $0 != c })
+            })
             // Apple metrics: the five keys STRETCH between mode and delete.
             result.append([side(.mode("#+="))]
                 + [".", ",", "?", "!", "'"].map { wide(key($0)) }
@@ -174,7 +191,7 @@ enum KeyboardLayout {
             result.append(bottomRow(modeLabel: "ABC", globe: globe, context: context))
         case .symbols2:
             result.append(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="].map { key($0) })
-            result.append(["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"].map { key($0) })
+            result.append((["_", "\\", "|", "~", "<", ">"] + otherCurrencies + ["•"]).map { key($0) })
             result.append([side(.mode("123"))]
                 + [".", ",", "?", "!", "'"].map { wide(key($0)) }
                 + [side(.delete, leading: true)])
@@ -198,6 +215,31 @@ enum KeyboardLayout {
         var s = spec
         s.units = 1.4 // (10 − two 1.5 specials) ÷ 5, Apple-style stretch
         return s
+    }
+
+    /// The phone's region, as Apple's keyboard reads it for its currency
+    /// keys. Tests set it.
+    static var region: String? = Locale.current.region?.identifier
+    private static let euro: Set<String> = ["AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE",
+                                            "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK"]
+    /// The 123 page's currency key: the region's own, as on Apple's
+    /// keyboard (₹ in India, measured on the iOS 27.2 sim), else $.
+    static var localCurrency: String {
+        switch region ?? "" {
+        case "IN": return "\u{20B9}"
+        case "GB": return "\u{00A3}"
+        case "JP", "CN": return "\u{00A5}"
+        case "KR": return "\u{20A9}"
+        case let r where euro.contains(r): return "\u{20AC}"
+        default: return "$"
+        }
+    }
+    /// The #+= page's three currencies: € £ ¥ beside a $ key; otherwise $
+    /// first and two of the rest (India: $ £ €, as Apple's).
+    static var otherCurrencies: [String] {
+        let local = localCurrency
+        if local == "$" { return ["\u{20AC}", "\u{00A3}", "\u{00A5}"] }
+        return ["$"] + ["\u{00A3}", "\u{20AC}", "\u{00A5}"].filter { $0 != local }.prefix(2)
     }
 
     /// The long press on .com, like Apple's.
@@ -227,6 +269,15 @@ enum KeyboardLayout {
             return [KeySpec(kind: .mode(modeLabel), units: 2.5),
                     KeySpec(kind: .space, units: -1),
                     KeySpec(kind: .ret, units: 2.5)]
+        }
+        // iOS 27, where the system draws no bar under the keys (the iPhone
+        // Duo): 123 · globe · emoji a letter wide each, space, a mic and a
+        // one-and-a-half return (27.2 sim, 2026-12-13). The mic is Glyf's
+        // voice typing.
+        if globe, KeyMetrics.rowsOnBottomEdge, context == .text, !comma, !period {
+            return [KeySpec(kind: .mode(modeLabel), units: 1), KeySpec(kind: .globe, units: 1),
+                    KeySpec(kind: .emoji, units: 1), KeySpec(kind: .space, units: -1),
+                    KeySpec(kind: .mic, units: 1), KeySpec(kind: .ret, units: 1.5)]
         }
         var row: [KeySpec] = [KeySpec(kind: .mode(modeLabel), units: 1.25)]
         if globe { row.append(KeySpec(kind: .globe, units: 1.25)) }
@@ -324,7 +375,9 @@ enum KeyboardLayout {
         let columns: CGFloat = pad ? 3 : 10
         let pitch = (availW + hGap) / columns
         let unitWidth = pitch - hGap
-        let rowH = rows.isEmpty ? 0 : size.height / CGFloat(rows.count)
+        // iOS 27 lifts its rows off the view's bottom on some phones.
+        let lift = KeyMetrics.rowLift(width: size.width)
+        let rowH = rows.isEmpty ? 0 : (size.height - lift) / CGFloat(rows.count)
         // Short rows (an iPhone on its side) close the gap up, so the keys
         // stay a size a thumb can hit.
         let vGap = rowH < 45 ? 8 : KeyMetrics.vGap
@@ -496,6 +549,12 @@ enum KeyTargets {
 /// How a key's legend is drawn where it differs from what it types:
 /// measured on Apple's keyboard (iOS 26.5 sim, 2026-11-04).
 enum KeyLegend {
+    /// Whether a press shows the balloon: single characters, not on a pad,
+    /// never a key with a glyf bound to it (its press is the hold ring).
+    static func showsBalloon(spec: KeySpec, isBound: Bool) -> Bool {
+        spec.isChar && !spec.pad && (spec.char?.count ?? 0) == 1 && !isBound
+    }
+
     /// Letters change with shift; digits and symbols don't.
     static func hasCase(_ c: String?) -> Bool {
         guard let c else { return false }
