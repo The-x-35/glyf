@@ -339,7 +339,7 @@ enum KeyboardLayout {
             let rowUnits = flexCount > 0 ? columns : fixedUnits
             let rowWidth = rowUnits * pitch - hGap
             var x = left + (availW - rowWidth) / 2
-            let y = CGFloat(r) * rowH + gapV / 2
+            let y = CGFloat(r) * rowH + (!pad && KeyMetrics.rowsOnBottomEdge ? gapV : gapV / 2)
             for spec in row {
                 let units = spec.units < 0 ? flexUnits : spec.units
                 let block = units * pitch - hGap

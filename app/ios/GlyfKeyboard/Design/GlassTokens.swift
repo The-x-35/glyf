@@ -57,6 +57,16 @@ enum KeyMetrics {
     /// shift, delete and the third-row mode key: a shade over 1.35 letters
     /// (measured 43.66 / 45.3 / 47.66 / 50.0 against 1.35x).
     static func sideKeyWidth(keyWidth: CGFloat) -> CGFloat { keyWidth * 1.35 }
+    /// Where the row gap goes. iOS 27's own keys sit lower than ours did
+    /// (2026-12-13 audit, Messages: Apple's rows 9.3pt under ours), and iOS
+    /// ends a third-party keyboard's view 3.8pt above Apple's bottom row, so
+    /// on iOS 27 the bottom row sits on the view's bottom edge and the whole
+    /// gap goes above the first row (Arpit: "keyboard shud match apples keys
+    /// location and sizes exactly"). iOS 26 kept half above, half below.
+    static var rowsOnBottomEdge: Bool {
+        if #available(iOS 27, *) { return true }
+        return false
+    }
 }
 
 /// The emoji board, laid out like Apple's. Since iOS 18.1 an iPhone's emoji
