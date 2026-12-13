@@ -124,12 +124,24 @@ final class GlyfToolbar: UIView {
         "calendar": "calendar",
         "games": "gamecontroller",
         "settings": "gearshape",
+        "calculator": "plus.forwardslash.minus",
+        "crypto": "bitcoinsign.circle",
     ]
 
     /// The tools the strip shows, in its order. The g menu offers the rest:
     /// a tool lives in one place, never both.
     static var shownTools: [String] {
-        SettingsStore.current.stripTools.filter { icons[$0] != nil && ($0 != "pay" || walletOn) }
+        SettingsStore.current.stripTools.filter { icons[$0] != nil && shows($0) }
+    }
+
+    /// Pay shows where it can pay: with the wallet on, or with UPI in India
+    /// (2026-12-13). The Crypto app hides when the app's Crypto switch is off.
+    static func shows(_ id: String) -> Bool {
+        switch id {
+        case "pay": return walletOn || UpiPaySurface.available
+        case "crypto": return SettingsStore.current.cryptoApp != false
+        default: return true
+        }
     }
 
     /// The wallet turned on in the app (Profile › Keyboard › Wallet).

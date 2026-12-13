@@ -5,6 +5,7 @@ import { act, RunRefused, type ActResult, type ActStream } from "../lib/act.js";
 import type { Guard, Verdict } from "../lib/guard.js";
 import { createPage, getPage, renderPage } from "../lib/pages.js";
 import type { KV } from "../lib/store.js";
+import { byokRefusal } from "../lib/byok.js";
 
 /** POST /act — hold space: act on the typed intent (see lib/act.ts).
  *  Metered like a glyf run: it is the user asking the AI to do something. */
@@ -124,8 +125,12 @@ export function actRoutes(app: FastifyInstance, guard: Guard, kv: KV): void {
         reset: () => send("reset", {}),
       });
       const refused = await refusal();
+      const byok = byokRefusal();
       if (refused) {
         send("error", { ok: false, error: refused });
+      } else if (byok) {
+        // What came back was a fallback: the person's key needs fixing.
+        send("error", { ok: false, ...byok });
       } else {
         logDone(result);
         send("done", { ok: true, remaining: await remainingNow(), ...result });
@@ -133,7 +138,9 @@ export function actRoutes(app: FastifyInstance, guard: Guard, kv: KV): void {
     } catch (err) {
       const refused = await refusal();
       if (!refused) req.log.warn({ deviceId, err: err instanceof Error ? err.message : String(err) }, "act failed");
-      send("error", { ok: false, error: refused ?? failed });
+      // The person's own OpenRouter key turned away (lib/byok.ts): say so.
+      const byok = refused ? null : byokRefusal();
+      send("error", byok ? { ok: false, ...byok } : { ok: false, error: refused ?? failed });
     }
     reply.raw.end();
   });

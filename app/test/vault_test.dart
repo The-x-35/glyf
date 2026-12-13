@@ -71,4 +71,13 @@ void main() {
     expect(find.text('UPI'), findsNothing);
     expect(calls.where((c) => c.method == 'vaultUpsertField'), isEmpty);
   });
+
+  testWidgets('the Vault says it is encrypted, beside its title', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: VaultScreen()));
+    await settle(tester);
+    expect(find.text('Vault'), findsOneWidget);
+    expect(find.text('Encrypted'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

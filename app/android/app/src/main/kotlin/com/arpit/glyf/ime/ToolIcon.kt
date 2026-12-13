@@ -657,6 +657,38 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
                 c.drawCircle(cx + dp(3.2f), cy + dp(1f), dp(1f), fill)
                 c.drawCircle(cx + dp(5.6f), cy - dp(1.4f), dp(1f), fill)
             }
+            // A calculator: its body, the display, and four keys under it.
+            "calculator" -> {
+                c.drawRoundRect(cx - dp(6.4f), cy - dp(8.2f), cx + dp(6.4f), cy + dp(8.2f),
+                    dp(2.4f), dp(2.4f), p)
+                c.drawLine(cx - dp(3.4f), cy - dp(4.4f), cx + dp(3.4f), cy - dp(4.4f), p)
+                for (row in 0..1) for (col in 0..1) {
+                    c.drawCircle(cx + dp(if (col == 0) -2.6f else 2.6f), cy + dp(if (row == 0) 0.6f else 4.6f),
+                        dp(1f), fill)
+                }
+            }
+            // Two coins, one in front of the other: the Crypto app.
+            "crypto" -> {
+                c.drawArc(RectF(cx - dp(2.4f), cy - dp(7f), cx + dp(9.4f), cy + dp(4.8f)), -150f, 250f, false, p)
+                c.drawCircle(cx - dp(2.6f), cy + dp(1.4f), dp(6.2f), p)
+                c.drawCircle(cx - dp(2.6f), cy + dp(1.4f), dp(2.6f), p)
+            }
+            // SF lock: the shackle over the body, a keyhole in it.
+            "lock" -> {
+                c.drawArc(RectF(cx - dp(4.2f), cy - dp(8.4f), cx + dp(4.2f), cy + dp(0f)), 180f, 180f, false, p)
+                c.drawLine(cx - dp(4.2f), cy - dp(4.2f), cx - dp(4.2f), cy - dp(1.6f), p)
+                c.drawLine(cx + dp(4.2f), cy - dp(4.2f), cx + dp(4.2f), cy - dp(1.6f), p)
+                // The keyhole is cut out of the body, in a layer of its own.
+                val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+                }
+                val layer = c.saveLayer(cx - dp(7f), cy - dp(2f), cx + dp(7f), cy + dp(8.4f), null)
+                c.drawRoundRect(cx - dp(6.6f), cy - dp(1.6f), cx + dp(6.6f), cy + dp(8f),
+                    dp(2.2f), dp(2.2f), fill)
+                c.drawCircle(cx, cy + dp(2.6f), dp(1.3f), hole)
+                c.drawRect(cx - dp(0.6f), cy + dp(2.6f), cx + dp(0.6f), cy + dp(5.4f), hole)
+                c.restoreToCount(layer)
+            }
         }
     }
 
@@ -715,13 +747,15 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
     }
 
     companion object {
-        /** Every tool, in the website's order first; titles as the grid shows them. */
+        /** Every tool, in the website's order first; titles as the grid shows them.
+         *  Calculator (free) and Crypto (every crypto tool in one app) came
+         *  with the paywall (Arpit, 2026-12-13). */
         val TOOLS = listOf(
             "search" to "Search", "rewrite" to "Rewrite", "style" to "Style", "translate" to "Translate",
-            "vault" to "Vault", "calendar" to "Calendar", "tempmail" to "Temp mail",
+            "vault" to "Vault", "calculator" to "Calculator", "calendar" to "Calendar", "tempmail" to "Temp mail",
             "clipboard" to "Clipboard", "gifs" to "GIFs",
             "ask" to "Ask Glyf", "dictation" to "Voice", "glyfs" to "My glyfs",
-            "pay" to "Pay", "games" to "Games", "settings" to "Settings",
+            "pay" to "Pay", "crypto" to "Crypto", "games" to "Games", "settings" to "Settings",
         )
 
         /** Tools that were folded into another (user, 2026-09-29): Emoji has

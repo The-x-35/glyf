@@ -143,6 +143,12 @@ class _VaultScreenState extends State<VaultScreen> {
                         color: Glass.ink,
                         fontSize: 24,
                         fontWeight: FontWeight.w800)),
+                const SizedBox(width: 10),
+                // What's here is sealed with AES-GCM under a key in the
+                // Keychain / Android Keystore. Said out loud so people see
+                // it beats pinning things in the clipboard (Arpit,
+                // 2026-12-13); free keeps the Vault.
+                const _EncryptedBadge(),
               ]),
               const SizedBox(height: 14),
 
@@ -571,4 +577,27 @@ class _VaultScreenState extends State<VaultScreen> {
       ),
     );
   }
+}
+
+/// The lock and "Encrypted" beside the Vault title.
+class _EncryptedBadge extends StatelessWidget {
+  const _EncryptedBadge();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        identifier: 'vault:encrypted',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: Glass.success.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.lock_rounded, size: 13, color: Glass.success),
+            SizedBox(width: 4),
+            Text('Encrypted',
+                style: TextStyle(color: Glass.success, fontSize: 12, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      );
 }

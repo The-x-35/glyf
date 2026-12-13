@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/bridge.dart';
 import '../core/catalog.dart';
+import '../core/crypto_app.dart';
 import '../build/builder_screen.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
@@ -58,6 +60,7 @@ class _HomeTabState extends State<HomeTab> with WidgetsBindingObserver {
     widget.activeTab?.addListener(_onTab);
     _refresh();
     _startPoll();
+    CryptoApp.load();
   }
 
   @override
@@ -258,6 +261,11 @@ class _HomeTabState extends State<HomeTab> with WidgetsBindingObserver {
               ),
             ),
           ),
+          const SizedBox(height: 10),
+
+          // The keyboard's Crypto app, on or off, where everyone sees it
+          // (Arpit, 2026-12-13). Title and switch only: no line under it.
+          _cryptoRow(),
           const SizedBox(height: 20),
 
           // Bound keys as full cards — tap to change.
@@ -306,6 +314,40 @@ class _HomeTabState extends State<HomeTab> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// Hides only the keyboard's Crypto app; the wallet's own switch and the
+  /// $ticker chips are left alone (core/crypto_app.dart).
+  Widget _cryptoRow() => ValueListenableBuilder<bool>(
+        valueListenable: CryptoApp.enabled,
+        builder: (context, on, _) => GlassCard(
+          key: const ValueKey('home:crypto'),
+          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          child: Row(
+            children: [
+              const Text('🪙', style: TextStyle(fontSize: 18)),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Crypto tools',
+                  style: TextStyle(
+                    color: Glass.ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Semantics(
+                identifier: 'home:crypto',
+                child: CupertinoSwitch(
+                  value: on,
+                  activeTrackColor: Glass.ink,
+                  onChanged: (v) => CryptoApp.set(v),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _keycap(String letter) {
     // No `alignment` on the Container: it must hand the Stack tight 40×40

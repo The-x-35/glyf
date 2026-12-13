@@ -23,6 +23,7 @@ import '../wallet/wallet_flow.dart' show WalletFlow, WalletLink;
 import '../wallet/wallet_screen.dart';
 import '../vault/vault_screen.dart';
 import '../vocab/vocabulary_screen.dart';
+import 'ai_provider_screen.dart';
 import 'brand_marks.dart' show GoogleG;
 import 'code_screen.dart';
 import 'delete_account_sheet.dart';
@@ -405,6 +406,12 @@ class _ProfileTabState extends State<ProfileTab> with WidgetsBindingObserver {
                   MaterialPageRoute(builder: (_) => const ConnectedToolsScreen()));
               _refresh();
             },
+          ),
+          _navCard(
+            icon: Icons.auto_awesome_outlined,
+            title: 'AI provider',
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AiProviderScreen())),
           ),
           ValueListenableBuilder<bool>(
             valueListenable: WalletFlow.enabled,

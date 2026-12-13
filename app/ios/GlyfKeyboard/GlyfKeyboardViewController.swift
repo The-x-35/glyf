@@ -102,6 +102,11 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var clipboardPanel: ClipboardPanel?
     /// g menu → Games: Snake and Chomp over the key area.
     private var games: GamesSurface?
+    private var calculator: CalculatorSurface?
+    /// Pay → UPI (India): who, how much, then the person's UPI app.
+    private var upi: UpiPaySurface?
+    /// The paywall card a Plus tool shows on the free plan.
+    private var locked: LockedSurface?
     private var pay: PaySurface?
     /// What the pay strip opens with (set right before setSurface(.pay)).
     private var pendingPay: PaySurface.Intent?
@@ -161,7 +166,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var cursorMirror: CursorMirror?
     private var lastCursorAdjust: CFTimeInterval = 0
 
-    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, noteEdit, act, clipboard, games, pay, trade, pot, market }
+    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, noteEdit, act, clipboard, games, pay, trade, pot, market, calculator, locked(String), upi }
     private var surface: Surface = .none
 
     /// When set, key input routes into an inline editor (bar prompt / emoji search).
@@ -280,12 +285,16 @@ final class GlyfKeyboardViewController: UIInputViewController {
         case .pay where pay?.editingAmount == true: return base + PaySurface.editStripHeight
         // A trade value or a token search being typed: a strip over the keys.
         case .trade where trade?.editStripHeight != nil: return base + (trade?.editStripHeight ?? 0)
+        case .upi where upi?.editStripHeight != nil: return base + (upi?.editStripHeight ?? 0)
         case .pot where pot?.editStripHeight != nil: return base + (pot?.editStripHeight ?? 0)
         // A New Event title being typed: its strip rides over the keys, like
         // emoji search.
         case .connector where calendarView?.editingTitle == true:
             return base + EventComposer.editStripHeight
-        case .shell, .connector, .act, .clipboard, .games, .pay, .trade, .pot, .market: return base
+        case .shell, .connector, .act, .clipboard, .games, .pay, .trade, .pot, .market, .locked, .upi: return base
+        // Five rows of keys under the sum: a little taller than the letters.
+        case .calculator: return base + CalculatorSurface.extraHeight
+        case .upi: return base + UpiPaySurface.extraHeight
         }
     }
 
@@ -821,6 +830,9 @@ final class GlyfKeyboardViewController: UIInputViewController {
         case .emoji where emoji?.searchActive != true: return ("face.smiling", "Emoji")
         case .act: return ("sparkles", "Glyf")
         case .games: return ("gamecontroller", "Games")
+        case .calculator: return ("plus.forwardslash.minus", "Calculator")
+        case .upi: return ("indianrupeesign.circle", "Pay with UPI")
+        case .locked: return ("lock.fill", "Plus")
         case .pay where pay?.editingAmount != true:
             return ("dollarsign.circle", pay?.headerTitle ?? "Pay")
         // The trade's name stays up while a value is typed: the strip's
@@ -1033,6 +1045,19 @@ final class GlyfKeyboardViewController: UIInputViewController {
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
             keyboardView.isHidden = true
             pay?.frame = panelRect(w, h)
+        case .upi where upi?.editStripHeight != nil:
+            let stripH = upi?.editStripHeight ?? 0
+            toolbar.isHidden = false
+            toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
+            keyboardView.isHidden = false
+            upi?.frame = CGRect(x: 0, y: Glass.toolbarHeight, width: w, height: stripH)
+            let upiKeysY = Glass.toolbarHeight + stripH
+            keyboardView.frame = CGRect(x: 0, y: upiKeysY, width: w, height: max(0, h - upiKeysY))
+        case .upi:
+            toolbar.isHidden = false
+            toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
+            keyboardView.isHidden = true
+            upi?.frame = panelRect(w, h)
         case .trade where trade?.editStripHeight != nil:
             let stripH = trade?.editStripHeight ?? 0
             toolbar.isHidden = false
@@ -1111,11 +1136,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
             keyboardView.isHidden = true
             act?.frame = panelRect(w, h)
-        case .games:
+        case .games, .calculator, .locked:
             toolbar.isHidden = false
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
             keyboardView.isHidden = true
             games?.frame = panelRect(w, h)
+            calculator?.frame = panelRect(w, h)
+            locked?.frame = panelRect(w, h)
         case .clipboard:
             // Gboard's clipboard owns the whole keyboard, strip included.
             toolbar.isHidden = true
@@ -1145,7 +1172,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
             for overlay in [self.shell, self.bar, self.emoji, self.connector,
                             self.search, self.noteEdit, self.hud, self.calendarView,
                             self.tonesPopup, self.act, self.clipStrip,
-                            self.clipboardPanel, self.games, self.pay, self.trade, self.pot, self.market] as [UIView?] {
+                            self.clipboardPanel, self.games, self.pay, self.trade, self.pot, self.market,
+                            self.calculator, self.locked, self.upi] as [UIView?] {
                 overlay?.alpha = 1
             }
             self.view.layoutIfNeeded()
@@ -1194,6 +1222,12 @@ final class GlyfKeyboardViewController: UIInputViewController {
             act?.removeFromSuperview(); act = nil
         case .clipboard: clipboardPanel?.removeFromSuperview(); clipboardPanel = nil
         case .games: games?.stop(); games?.removeFromSuperview(); games = nil
+        case .calculator: calculator?.removeFromSuperview(); calculator = nil
+        case .upi:
+            upi?.removeFromSuperview(); upi = nil
+            keyboardView.context = KeyboardContext(keyboardType: textDocumentProxy.keyboardType)
+            keyboardView.setMode(.letters)
+        case .locked: locked?.removeFromSuperview(); locked = nil
         case .pay:
             pay?.removeFromSuperview(); pay = nil
             // Closed mid-amount: the field's own keys again, not the pad.
@@ -1297,6 +1331,37 @@ final class GlyfKeyboardViewController: UIInputViewController {
             prepareEntrance(g, animated: animated)
             games = g
             MemoryLogger.logSurface("games")
+        case .calculator:
+            let c = CalculatorSurface()
+            c.onInsert = { [weak self] text in
+                guard let self else { return }
+                let before = self.beforeContext ?? ""
+                let spaced = (before.isEmpty || before.last?.isWhitespace == true ? "" : " ") + text
+                self.hostInsert(spaced)
+                self.setSurface(.none)
+                self.updateCandidates()
+            }
+            content.addSubview(c)
+            prepareEntrance(c, animated: animated)
+            calculator = c
+            MemoryLogger.logSurface("calculator")
+        case .upi:
+            let u = UpiPaySurface()
+            u.delegate = self
+            content.addSubview(u)
+            prepareEntrance(u, animated: animated)
+            upi = u
+            MemoryLogger.logSurface("upi")
+        case .locked(let feature):
+            let l = LockedSurface(feature: feature)
+            l.onClose = { [weak self] in self?.setSurface(.none) }
+            l.onSeePlans = { [weak self] in
+                self?.setSurface(.none)
+                self?.openApp(path: "paywall")
+            }
+            content.addSubview(l)
+            prepareEntrance(l, animated: animated)
+            locked = l
         case .pay:
             let p = PaySurface(intent: pendingPay ?? .send(to: nil, amount: nil, token: nil), payWith: pendingPayWith)
             pendingPay = nil
@@ -1622,7 +1687,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         case .connector:
             if let c = calendarView { return .calendar(composing: c.composing) }
             return .other(close: "toolbar:close|connector:close")
-        case .games:
+        case .games, .calculator, .locked, .upi:
             return .other(close: "toolbar:close")
         case .noteEdit:
             return .other(close: "noteedit:close")
@@ -1887,6 +1952,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
     /// the sentence is asking for, offered as one chip above the keys.
     private func updateSmartChip() -> Bool {
         guard surface == .none, !isSecureField else {
+            toolbar.showSmart(nil)
+            return false
+        }
+        // Smart answers, prices, pastes and AI suggestions are Plus (Arpit,
+        // 2026-12-13): free's strip is words. The app's tour still shows
+        // them, since that is what it teaches.
+        guard Entitlements.allows("stripChips") || tourStep != nil else {
             toolbar.showSmart(nil)
             return false
         }
@@ -2795,7 +2867,8 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
     }
 
     func kbBindingsLive() -> Bool {
-        inlineTarget == nil && !isSecureField
+        // Holding a key for its glyf is Plus (2026-12-13).
+        inlineTarget == nil && !isSecureField && Entitlements.allows("boundKeys")
     }
 
     func kbCursorGlideEnded() {
@@ -3489,6 +3562,13 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
     /// took them in: GIFs, My glyfs and the vault.
     private func openTool(_ requested: String) {
         let id = GlyfSettings.Toolbar.canonical(requested)
+        // A Plus tool on the free plan shows the paywall card (Arpit,
+        // 2026-12-13: "all paid features with showing a paywall").
+        let tool = id.hasPrefix("pay:") ? "pay" : id
+        if !Entitlements.allows(tool) {
+            setSurface(.locked(tool))
+            return
+        }
         switch id {
         case "search": setSurface(.search)
         case "clipboard": setSurface(.clipboard)
@@ -3512,9 +3592,15 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         case "ask": setSurface(.none); openBar(autoRun: nil)
         // Paying is signed in the app's wallet, never in the keyboard.
         // Paying stays in the keyboard; only the signature is Phantom's.
-        case "pay":
-            pendingPay = .send(to: nil, amount: nil, token: nil)
-            setSurface(.pay)
+        case "pay" where UpiPaySurface.available:
+            // India: UPI first, crypto one tap away (2026-12-13).
+            setSurface(.upi)
+        case "pay", "pay:crypto":
+            openCryptoPay()
+        case "calculator": setSurface(.calculator)
+        case "crypto":
+            if surface != .shell { setSurface(.shell) }
+            shell?.push("crypto")
         case "calendar": setSurface(.connector("calendar"))
         case "games": setSurface(.games)
         case "vault", "glyfs", "settings", "tempmail", "style":
@@ -4484,6 +4570,18 @@ extension GlyfKeyboardViewController: GlyfShellDelegate {
         openTool(id)
     }
 
+    /// Paying in crypto: the keyboard's pay panel with the wallet on, or the
+    /// app's switch for it (Keyboard settings, Money first) with it off.
+    private func openCryptoPay() {
+        guard GlyfToolbar.walletOn else {
+            setSurface(.none)
+            openApp(path: "wallet")
+            return
+        }
+        pendingPay = .send(to: nil, amount: nil, token: nil)
+        setSurface(.pay)
+    }
+
     /// An option on a partner's panel (Uniswap, Definitive): the trade
     /// panel with that trade on it, or one hop to the app.
     func shellSponsorOption(_ option: SponsorMenu.Option) {
@@ -4954,6 +5052,12 @@ extension GlyfKeyboardViewController: MarketSurfaceDelegate {
         setSurface(.pay)
     }
 
+    /// The chart's More crypto tools: the Crypto app back on, and open.
+    func marketMoreCrypto() {
+        SettingsStore.update { $0.cryptoApp = true }
+        openTool("crypto")
+    }
+
     func marketSell(mint: String, symbol: String) {
         guard GlyfToolbar.walletOn else { setSurface(.none); openApp(path: "wallet"); return }
         // Selling is a buy of USDC paid in the token.
@@ -4984,6 +5088,9 @@ extension GlyfKeyboardViewController: PaySurfaceDelegate {
     /// typed into the pay panel.
     private var fieldContext: KeyboardContext {
         if surface == .pay, pay?.activeEditor != nil { return .decimalPad }
+        if surface == .upi, upi?.activeEditor != nil {
+            return upi?.wantsDecimalPad == true ? .decimalPad : KeyboardContext(keyboardType: upi?.editing == .id ? .emailAddress : .default)
+        }
         if surface == .trade, trade?.wantsDecimalPad == true { return .decimalPad }
         if surface == .trade, trade?.activeEditor != nil { return KeyboardContext(keyboardType: .default) }
         if surface == .pot, pot?.activeEditor != nil { return KeyboardContext(keyboardType: .default) }
@@ -5005,5 +5112,38 @@ extension GlyfKeyboardViewController: PaySurfaceDelegate {
 
     func payToast(_ text: String) {
         KeyboardToast.show(in: content, text: text)
+    }
+}
+
+
+// MARK: - UpiPaySurfaceDelegate
+
+extension GlyfKeyboardViewController: UpiPaySurfaceDelegate {
+
+    func upiLayoutChanged() {
+        guard surface == .upi else { return }
+        inlineTarget?.isActive = false
+        let editor = upi?.activeEditor
+        inlineTarget = editor
+        editor?.isActive = true
+        keyboardView.context = fieldContext
+        keyboardView.setMode(.letters)
+        if editor != nil { keyboardView.syncAutoShift(wantsCapital: false) }
+        applySurfaceLayout(animated: true)
+    }
+
+    func upiSwitchToCrypto() {
+        openCryptoPay()
+    }
+
+    /// The person's UPI app with the payment on it; an app that won't take
+    /// the link opens plain, the ID already copied.
+    func upiOpen(_ url: URL, fallback: URL?) {
+        HostAppOpener.open(url, from: self) { [weak self] strategy in
+            guard let self else { return }
+            if strategy == .none, let fallback {
+                HostAppOpener.open(fallback, from: self) { _ in }
+            }
+        }
     }
 }

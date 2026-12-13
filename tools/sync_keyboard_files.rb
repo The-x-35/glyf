@@ -54,10 +54,14 @@ TEST_SHARED = %w[
   Engine/Typing/GlideDecoder.swift
   Engine/Typing/GlideTyping.swift
   Bridge/AppGroupStore.swift
+  Bridge/BYOK.swift
   Bridge/IntentStore.swift
   Bridge/VoiceLink.swift
   Bridge/Contracts.generated.swift
   Engine/WebAudioCapture.swift
+  Engine/Entitlements.swift
+  Engine/CalcEngine.swift
+  Engine/UpiLink.swift
 ].freeze
 
 # Shared implementations compiled into the Runner APP as well (§4 bridge).

@@ -119,6 +119,15 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="solana-wallet"/>
         </intent>
+        <!-- Pay with UPI opens GPay, PhonePe or Paytm with a upi://pay link
+             (UpiLink), or the phone's other UPI apps through a chooser. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="upi"/>
+        </intent>
+        <package android:name="com.google.android.apps.nbu.paisa.user"/>
+        <package android:name="com.phonepe.app"/>
+        <package android:name="net.one97.paytm"/>
         <!-- The keyboard's voice typing uses the phone's speech recognizer. -->
         <intent>
             <action android:name="android.speech.RecognitionService"/>

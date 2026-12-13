@@ -36,8 +36,6 @@ class ToolMenuView(
     private val onDragOverStrip: (Float?) -> Unit,
     /** A tile released over the strip. */
     private val onPinToStrip: (String, Float) -> Unit,
-    /** The top row's Uniswap or Definitive card: its own panel (SponsorPanel). */
-    private val onSponsor: ((SponsorMenu.Sponsor) -> Unit)? = null,
 ) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
@@ -71,21 +69,15 @@ class ToolMenuView(
     private val side get() = dp(6f)
     private val tileW get() = (width - side * 2 - gap * (cols - 1)) / cols
     private val tileH get() = max(dp(64f), (height - tilesTop - dp(40f) - gap) / 2)
-    /** The sponsor row over the tiles (Uniswap, Definitive, NEAR Intents), as iOS's grid has it. */
-    private val sponsorCards = LinkedHashMap<SponsorMenu.Sponsor, View>()
-    private val sponsorRowH get() = dp(44f)
-    private val tilesTop get() = if (sponsorCards.isEmpty()) 0f else sponsorRowH + gap
+    /** The sponsor row that stood over the tiles (Uniswap, Definitive, NEAR
+     *  Intents) moved into the Crypto app (Arpit, 2026-12-13: one app for
+     *  every crypto tool; one feature, one place). */
+    private val tilesTop get() = 0f
 
     init {
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         for ((id, title) in ToolIcon.TOOLS) {
             if (id in order) tiles[id] = tile(id, title).also { grid.addView(it) }
-        }
-        // Its own panel, listing all it does; nothing runs on this tap.
-        onSponsor?.let { open ->
-            for (sponsor in SponsorMenu.sponsors) {
-                sponsorCards[sponsor] = SponsorPanel.card(context, sponsor) { open(sponsor) }.also { grid.addView(it) }
-            }
         }
     }
 
@@ -132,19 +124,6 @@ class ToolMenuView(
     private fun layoutTiles(animated: Boolean) {
         val w = tileW
         val h = tileH
-        // The sponsor cards share the row equally.
-        if (sponsorCards.isNotEmpty()) {
-            val n = sponsorCards.size
-            val cardW = ((width - side * 2 - gap * (n - 1)) / n).toInt()
-            for ((k, card) in sponsorCards.values.withIndex()) {
-                val lp = card.layoutParams as LayoutParams
-                if (lp.width != cardW || lp.height != sponsorRowH.toInt()) {
-                    lp.width = cardW; lp.height = sponsorRowH.toInt(); card.layoutParams = lp
-                }
-                card.x = side + k * (cardW + gap)
-                card.y = 0f
-            }
-        }
         // Icon over caption, centred as a column with an 8pt gap (iOS).
         val iconH = dp(26f)
         val capH = dp(15f)
@@ -355,9 +334,10 @@ class ToolMenuView(
                 if (id in known && id !in out) out.add(id)
             }
             known.filter { it !in out }.forEach { out.add(it) }
-            // The Pay tool only with the wallet on (2026-10-14).
-            if (!SettingsStore.load(ctx).optBoolean("walletEnabled", false)) out.remove("pay")
-            return out
+            // Pay shows with the wallet off too, for UPI (2026-12-13); the
+            // Crypto app only while its switch is on.
+            val settings = SettingsStore.load(ctx)
+            return out.filter { CryptoApp.toolShown(it, settings) }.toMutableList()
         }
     }
 }

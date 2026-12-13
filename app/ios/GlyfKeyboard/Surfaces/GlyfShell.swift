@@ -166,7 +166,8 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
         ("vault", "Vault"), ("calendar", "Calendar"), ("tempmail", "Temp mail"),
         ("clipboard", "Clipboard"), ("gifs", "GIFs"),
         ("ask", "Ask Glyf"), ("dictation", "Voice"), ("glyfs", "My glyfs"),
-        ("pay", "Pay"), ("games", "Games"), ("settings", "Settings"),
+        ("pay", "Pay"), ("calculator", "Calculator"), ("crypto", "Crypto"),
+        ("games", "Games"), ("settings", "Settings"),
     ]
 
     /// The saved order, with tools added since it was saved at the end. An
@@ -187,7 +188,7 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
     /// it back here.
     static var menuTools: [String] {
         let strip = Set(GlyfToolbar.shownTools)
-        return menuOrder.filter { !strip.contains($0) && ($0 != "pay" || GlyfToolbar.walletOn) }
+        return menuOrder.filter { !strip.contains($0) && GlyfToolbar.shows($0) }
     }
 
     private var order: [String] = []
@@ -519,7 +520,9 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
     /// The app cards over the tools, each its mark and its name, the
     /// tiles' own fill, radius and hairline.
     private func buildSponsorRow() {
-        sponsors = SponsorMenu.sponsors
+        // The partners moved into the Crypto app (Arpit, 2026-12-13: "all
+        // these crypto apps in a crypto section"): no row over the tools.
+        sponsors = []
         for sponsor in SponsorMenu.Sponsor.allCases {
             let cell = UIControl()
             cell.accessibilityLabel = sponsor.title
@@ -1150,7 +1153,9 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
         case "vault":
             let vault = VaultStore.shared.load()
             NotesStore.shared.invalidate() // the app may have edited them
-            var rows: [Row] = []
+            // Said up top (Arpit, 2026-12-13): the vault is encrypted (AES-GCM,
+            // VaultStore), safer than pinning things in the clipboard.
+            var rows: [Row] = [.nav(icon: "lock.fill", title: "Encrypted on this phone", detail: nil, target: "!none")]
             for field in vault.fields {
                 rows.append(.vaultField(field))
             }
@@ -1187,6 +1192,20 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
 
         case _ where SponsorMenu.Sponsor(screenId: id) != nil:
             return sponsorScreen(SponsorMenu.Sponsor(screenId: id)!)
+
+        case "crypto":
+            // Every crypto tool in one place (2026-12-13), the partners first;
+            // swaps, trading and paying will grow here.
+            var rows: [Row] = [.header(title: "Trade")]
+            for sponsor in SponsorMenu.sponsors {
+                rows.append(.nav(icon: cryptoIcon(sponsor), title: sponsor.title,
+                                 detail: nil, target: sponsor.screenId))
+            }
+            rows.append(.header(title: "Wallet"))
+            rows.append(.nav(icon: "arrow.down.circle", title: "Buy", detail: nil, target: "!sponsor:jupiter"))
+            rows.append(.nav(icon: "paperplane", title: "Send crypto", detail: nil, target: "!connector:pay:crypto"))
+            rows.append(.nav(icon: "wallet.pass", title: "Open wallet", detail: nil, target: "!app:wallet"))
+            return Screen(id: id, title: "Crypto", rows: rows, showOpenInApp: false)
 
         case "vault:detail":
             // The kinds, as the app's Vault names them; one tap and the
@@ -1227,6 +1246,14 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
             }
         }
         return Screen(id: sponsor.screenId, title: sponsor.title, rows: rows, showOpenInApp: false)
+    }
+
+    private static func cryptoIcon(_ sponsor: SponsorMenu.Sponsor) -> String {
+        switch sponsor {
+        case .uniswap: return "arrow.triangle.2.circlepath"
+        case .definitive: return "chart.line.uptrend.xyaxis"
+        case .near: return "point.3.connected.trianglepath.dotted"
+        }
     }
 
     private static func styleIcon(_ style: Smart.TextStyle) -> String {

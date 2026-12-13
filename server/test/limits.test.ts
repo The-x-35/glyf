@@ -255,3 +255,76 @@ describe("free runs count over a week (14 Oct 2026)", () => {
     expect(windowStart("week", new Date("2026-10-19T00:00:00Z"))).toBe("2026-10-19T00:00:00.000Z");
   });
 });
+
+describe("free is typing, the Calculator, the Vault and 10 runs a week (13 Dec 2026)", () => {
+  it("ships free at 10 runs a week and no suggestions or translations", () => {
+    // The code constants, not the environment (env.ts): what production runs.
+    expect(env.freeRunsPerDay).toBe(10);
+    expect(env.freeSuggestionsPerDay).toBe(0);
+    expect(env.freeTranslationsPerDay).toBe(0);
+    expect(capsFor("free", 10)).toMatchObject({ runsPerDay: 10, window: "week" });
+    expect(suggestCapsFor("free", 0).runsPerDay).toBe(0);
+    expect(translateCapsFor("free", 0).runsPerDay).toBe(0);
+    // Paid caps are unchanged.
+    expect(suggestCapsFor("plus", 0).runsPerDay).toBe(PAID_PER_DAY.suggestions.plus);
+    expect(translateCapsFor("max", 0).runsPerDay).toBe(PAID_PER_DAY.translations.max);
+    expect(capsFor("plus", 10).runsPerDay).toBe(150);
+  });
+
+  it("answers free's /suggest and /translate with 402 plan_required, cached or not", async () => {
+    const before = { suggestions: env.freeSuggestionsPerDay, translations: env.freeTranslationsPerDay, mockAI: env.mockAI };
+    env.freeSuggestionsPerDay = 0;
+    env.freeTranslationsPerDay = 0;
+    env.mockAI = true;
+    try {
+      const app = signedInApp();
+      const plan = { ok: false, error: "Plus feature", code: "plan_required" };
+      // A tidy-up by rule asks no model, and is still a Plus feature.
+      for (const text of ["ok will send the deck b4 six dont worry", "why is the sky blue?"]) {
+        const res = await app.inject({ method: "POST", url: "/suggest", payload: { text, deviceId: "plan-dev-00000001" } });
+        expect(res.statusCode, text).toBe(402);
+        expect(res.json()).toEqual(plan);
+      }
+      const translate = () => app.inject({
+        method: "POST", url: "/translate",
+        payload: { text: "hola", primary: "English", secondary: "Spanish", deviceId: "plan-dev-00000001" },
+      });
+      expect((await translate()).statusCode).toBe(402);
+      expect((await translate()).json()).toEqual(plan);
+      // Signed out is free too.
+      const open = await app.inject({
+        method: "POST", url: "/translate", headers: { authorization: "" },
+        payload: { text: "hola", deviceId: "plan-dev-00000002" },
+      });
+      expect([401, 402]).toContain(open.statusCode);
+    } finally {
+      env.freeSuggestionsPerDay = before.suggestions;
+      env.freeTranslationsPerDay = before.translations;
+      env.mockAI = before.mockAI;
+    }
+  });
+
+  it("lets Plus and Max through the same gate, with their caps", async () => {
+    const { Guard, PLAN_REQUIRED } = await import("../src/lib/guard.js");
+    const planOf: Record<string, "free" | "plus" | "max"> = { a: "free", b: "plus", c: "max" };
+    const guard = new Guard({
+      limits: new MemoryLimiter(), freePerDay: 10, freeSuggestionsPerDay: 0, freeTranslationsPerDay: 0,
+      verify: async token => token,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      users: { enabled: true, plan: async (id: string) => planOf[id] } as any,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const as = (who: string) => ({ headers: { authorization: `Bearer ${who}` } }) as any;
+    expect(PLAN_REQUIRED).toEqual({ ok: false, error: "Plus feature", code: "plan_required" });
+    expect(await guard.locked(as("a"), "d", "suggest")).toBe(true);
+    expect(await guard.locked(as("a"), "d", "translate")).toBe(true);
+    expect(await guard.locked(as(""), "d", "suggest")).toBe(true);
+    expect(await guard.locked(as("b"), "d", "suggest")).toBe(false);
+    expect(await guard.locked(as("c"), "d", "translate")).toBe(false);
+    expect(await guard.suggest(as("a"), "d")).toMatchObject({ ok: false, reason: "plan", message: "Plus feature" });
+    expect(await guard.suggest(as("b"), "d")).toMatchObject({ ok: true, remaining: PAID_PER_DAY.suggestions.plus - 1 });
+    expect(await guard.translate(as("c"), "d")).toMatchObject({ ok: true, remaining: PAID_PER_DAY.translations.max - 1 });
+    // Free's runs are the week's 10.
+    expect(await guard.status(as("a"), "d")).toMatchObject({ plan: "free", perDay: 10, period: "week" });
+  });
+});

@@ -8,6 +8,7 @@ import { TTLCache } from "../lib/cache.js";
 import type { Guard } from "../lib/guard.js";
 import type { GlyfLibrary } from "../lib/userglyfs.js";
 import type { KV } from "../lib/store.js";
+import { byokRefusal } from "../lib/byok.js";
 import { connKey, PROVIDERS } from "./connector.js";
 
 /** POST /glyf/run — SSE stream: token* → done | error (§6.4 fast path).
@@ -79,7 +80,9 @@ export function glyfRoutes(
       reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
     const fail = (message: string) => {
-      send("error", { message });
+      // With the code when it was the person's own OpenRouter key (lib/byok.ts).
+      const byok = byokRefusal();
+      send("error", byok ? { message: byok.error, code: byok.code } : { message });
       reply.raw.end();
     };
 

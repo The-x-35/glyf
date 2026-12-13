@@ -13,11 +13,20 @@ import '../wallet/crypto_pay.dart';
 /// the iPhone; Glyf's own Terms everywhere else.
 const _appleEulaURL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
-/// §6.16 — two plans over free, in whole dollars. Free: 50 runs a week ·
-/// Plus $2 a month or $20 a year: 150 a day · Max $5 a month or $50 a year:
-/// 400 a day (yearly is two months free).
-/// Suggestions and translations have their own daily counts; the server
-/// enforces all of them (server/src/lib/limits.ts).
+/// §6.16 — two plans over free, in whole dollars. Plus $2 a month or $20 a
+/// year: 150 runs a day · Max $5 a month or $50 a year: 400 a day (yearly
+/// is two months free). Prices stay as they are (Arpit, 2026-12-13: "we
+/// will think pricing later").
+///
+/// Free since 2026-12-13 ("move all features to paid features now ... we
+/// need to be out with paid features asap on store"): typing (autocorrect,
+/// prediction, glide), the Calculator, the encrypted Vault and 10 AI runs a
+/// week. Everything else is Plus or Max, AI suggestions and translate
+/// included, so the sheet says what free keeps and what a plan opens
+/// ([freeFeatures], [paidFeatures]; shared/plans/features.json is the rule
+/// the keyboards and the server go by). Suggestions and translations have
+/// their own daily counts on a plan; the server enforces all of them
+/// (server/src/lib/limits.ts) and answers free with 402 plan_required.
 ///
 /// On the iPhone the plans are bought through the App Store
 /// (core/billing.dart) and the server checks Apple's signature before a
@@ -38,6 +47,57 @@ Future<bool> showPaywall(BuildContext context, {String? reason}) async {
     builder: (ctx) => _PaywallSheet(reason: reason),
   );
   return bought == true;
+}
+
+/// What free keeps (2026-12-13).
+const freeFeatures = [
+  'Typing: autocorrect, prediction, glide',
+  'Calculator',
+  'Encrypted Vault',
+  '10 AI runs a week',
+];
+
+/// What Plus and Max open: everything else in the keyboard.
+const paidFeatures = [
+  'Voice typing',
+  'Clipboard',
+  'Search',
+  'Translate',
+  'Calendar',
+  'Maps',
+  'Temp mail',
+  'GIFs',
+  'Games',
+  'Pay with UPI and crypto',
+  'Crypto app',
+  'Smart strip answers',
+  'AI suggestions',
+];
+
+/// glyf://open?path=paywall: the keyboard's locked tools and its
+/// plan_required answers land here (2026-12-13).
+bool isPaywallLink(Uri uri) => uri.host == 'open' && uri.queryParameters['path'] == 'paywall';
+
+/// The keyboard's pay link: path "pay" or "pay?to=…". Never "paywall",
+/// which a bare startsWith('pay') used to catch and send to Phantom.
+bool isPayLink(Uri uri) {
+  final path = uri.queryParameters['path'];
+  return uri.host == 'open' && path != null && (path == 'pay' || path.startsWith('pay?'));
+}
+
+bool _linkSheetOpen = false;
+
+/// The paywall from a link, once: two taps on a locked tool in the keyboard
+/// send the link twice, and only one sheet comes up. Null when one is
+/// already open.
+Future<bool?> showPaywallOnce(BuildContext context, {String? reason}) async {
+  if (_linkSheetOpen) return null;
+  _linkSheetOpen = true;
+  try {
+    return await showPaywall(context, reason: reason);
+  } finally {
+    _linkSheetOpen = false;
+  }
 }
 
 class _PaywallSheet extends StatefulWidget {
@@ -195,20 +255,25 @@ class _PaywallSheetState extends State<_PaywallSheet> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      // Free, the plans and the buttons can be taller than a small phone.
+      child: SingleChildScrollView(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
-            widget.reason == 'cap' ? 'You’re out of runs today' : 'Upgrade Glyf',
+            widget.reason == 'cap' ? 'You’re out of AI runs' : 'Upgrade Glyf',
             style: const TextStyle(
                 color: Glass.ink, fontSize: 21, fontWeight: FontWeight.w800),
           ),
           if (widget.reason == 'cap') ...[
             const SizedBox(height: 4),
-            const Text('They come back tomorrow.',
+            // Free's 10 count over a week (server/src/lib/limits.ts).
+            const Text('Free runs come back Monday.',
                 style: TextStyle(color: Glass.inkSoft, fontSize: 14)),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          _compare(),
+          const SizedBox(height: 14),
           if (_selectable) ...[
             _periodSwitch(),
             const SizedBox(height: 12),
@@ -220,10 +285,12 @@ class _PaywallSheetState extends State<_PaywallSheet> {
               child: _planCard(
                 id: 'plus',
                 name: 'Plus',
+                // Free has none of either since 2026-12-13, so the counts,
+                // not "3x" of nothing (PAID_PER_DAY in limits.ts).
                 features: const [
                   '150 runs a day',
-                  '3x the suggestions',
-                  '4x the translations',
+                  '300 suggestions a day',
+                  '400 translations a day',
                 ],
               ),
             ),
@@ -235,8 +302,8 @@ class _PaywallSheetState extends State<_PaywallSheet> {
                 badge: _selectable ? 'Best' : null,
                 features: const [
                   '400 runs a day',
-                  '6x the suggestions',
-                  '10x the translations',
+                  '600 suggestions a day',
+                  '1,000 translations a day',
                   'Early features',
                 ],
               ),
@@ -311,6 +378,35 @@ class _PaywallSheetState extends State<_PaywallSheet> {
           if (_onSale) _terms(),
         ]),
       ),
+      ),
+    );
+  }
+
+  /// Free and the plans side by side: what free keeps, then everything a
+  /// plan opens, as chips so thirteen fit in a few lines.
+  Widget _compare() {
+    const label = TextStyle(color: Glass.inkSoft, fontSize: 12.5, fontWeight: FontWeight.w700);
+    Widget chip(String text, {bool free = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: free ? const Color(0xFFF1F2F5) : Glass.accent.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(text,
+              style: TextStyle(
+                  color: free ? Glass.ink : Glass.accent, fontSize: 12, fontWeight: FontWeight.w600)),
+        );
+    return Semantics(
+      identifier: 'paywall:compare',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Free', style: label),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final f in freeFeatures) chip(f, free: true)]),
+        const SizedBox(height: 12),
+        const Text('Plus and Max: everything else', style: label),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final f in paidFeatures) chip(f)]),
+      ]),
     );
   }
 

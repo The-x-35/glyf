@@ -6,6 +6,8 @@ protocol MarketSurfaceDelegate: AnyObject {
     func marketBuy(mint: String, symbol: String, price: String?)
     /// Sell: the pay panel buying USDC, paid in this token.
     func marketSell(mint: String, symbol: String)
+    /// More crypto tools: turns the Crypto app on and opens it.
+    func marketMoreCrypto()
 }
 
 /// A token's market card over the keys: "$bonk" or "$apple" on the strip, a
@@ -40,6 +42,9 @@ final class MarketSurface: UIView {
     private let creditLabel = UILabel()
     private let statsLabel = UILabel()
     private let flagLabel = UILabel()
+    /// With the Crypto app switched off, the card offers it back (Arpit,
+    /// 2026-12-13: "show user to enable more crypto features").
+    private let moreButton = UIButton(type: .system)
     private let buyButton = UIButton(type: .system)
     private let sellButton = UIButton(type: .system)
 
@@ -135,6 +140,14 @@ final class MarketSurface: UIView {
             guard let self else { return }
             self.delegate?.marketSell(mint: self.mint, symbol: self.symbol)
         }, for: .touchUpInside)
+
+        moreButton.setTitle("More crypto tools", for: .normal)
+        moreButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+        moreButton.tintColor = Glass.accentPrimary
+        moreButton.accessibilityIdentifier = "market:more"
+        moreButton.isHidden = SettingsStore.current.cryptoApp != false
+        moreButton.addAction(UIAction { [weak self] _ in self?.delegate?.marketMoreCrypto() }, for: .touchUpInside)
+        addSubview(moreButton)
     }
 
     override func layoutSubviews() {
@@ -145,6 +158,11 @@ final class MarketSurface: UIView {
         changePill.frame = CGRect(x: w - side - pillW, y: 14, width: pillW, height: 22)
         priceLabel.frame = CGRect(x: side, y: 6, width: changePill.frame.minX - side - 8, height: 32)
         nameLabel.frame = CGRect(x: side, y: 37, width: w - side * 2, height: 16)
+        if !moreButton.isHidden {
+            let mw = moreButton.intrinsicContentSize.width
+            moreButton.frame = CGRect(x: w - side - mw, y: 36, width: mw, height: 18)
+            nameLabel.frame.size.width = moreButton.frame.minX - side - 8
+        }
 
         let buttonH: CGFloat = 42
         let buttonY = h - 10 - buttonH

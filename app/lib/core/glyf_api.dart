@@ -114,7 +114,15 @@ abstract final class GlyfApi {
     final token = Auth.bearer;
     if (token != null) req.headers.set('Authorization', 'Bearer $token');
     if (privateAI != null) req.headers.set('X-Glyf-AI', privateAI!);
+    if (openRouterKey != null) req.headers.set('X-Glyf-OpenRouter-Key', openRouterKey!);
   }
+
+  /// The person's own OpenRouter key (Profile › AI provider,
+  /// lib/profile/openrouter_connect.dart): while set, the server answers
+  /// this phone's AI on their account. Kept in the secure store under
+  /// [byokSecretName]; the keyboards read the same key from byok.json.
+  static String? openRouterKey;
+  static const byokSecretName = 'openrouter-key';
 
   /// Private AI (Profile › Keyboard › Private AI on NEAR, off unless turned
   /// on): "near" has the server answer this phone's AI calls with NEAR AI
@@ -123,6 +131,9 @@ abstract final class GlyfApi {
   static String? privateAI;
 
   static Future<void> loadPrivateAI() async {
+    // The AI provider is read with the private-AI choice, at start.
+    final own = await GlyfBridge.walletSecretLoad(byokSecretName);
+    openRouterKey = own != null && RegExp(r'^sk-or-[A-Za-z0-9._-]{8,256}$').hasMatch(own) ? own : null;
     final s = await GlyfBridge.sharedSettings();
     privateAI = s['privateAI'] == 'near' ? 'near' : null;
     // The ETHGlobal build's 0G switch kept a bool here: gone, so neither

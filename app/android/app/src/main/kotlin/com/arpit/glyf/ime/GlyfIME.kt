@@ -349,7 +349,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                         s.put("bindings", b)
                         com.arpit.glyf.store.Bridge.write(this@GlyfIME, SettingsStore.FILE, s.toString())
                         settings = s
-                        keyboard.bindings = b.keys().asSequence().associateWith { b.optString(it) }
+                        keyboard.bindings = liveBindings(b)
                     }
                 }
                 // What Connected tools → Booking link sets ("" clears it).
@@ -578,6 +578,16 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  2026-10-14): off, no Pay tool, no Send or Buy, no Buy beside a price. */
     private val walletOn: Boolean get() = settings.optBoolean("walletEnabled", false)
 
+    /** Whether the plan the app saved (`plan`: free, plus or max) opens tool
+     *  or feature [id] (Entitlements; Arpit, 2026-12-13: "move all features
+     *  to paid features now"). */
+    private fun allows(id: String): Boolean = Entitlements.allows(settings.optString("plan", "free"), id)
+
+    /** The keys held for a glyf (My glyfs), on a plan that has them; free
+     *  types the letter, as any key. */
+    private fun liveBindings(b: JSONObject? = settings.optJSONObject("bindings")): Map<String, String> =
+        if (b == null || !allows("boundKeys")) emptyMap() else b.keys().asSequence().associateWith { b.optString(it) }
+
     /** The bottom inset the window last reported; -1 until it has. */
     private var lastBottomInset = -1
 
@@ -691,9 +701,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         keyboard.kContext = KContext.from(info)
         keyboard.returnAction = returnActionOf(info)
         keyboard.mode = Mode.LETTERS
-        keyboard.bindings = settings.optJSONObject("bindings")?.let { b ->
-            b.keys().asSequence().associateWith { b.optString(it) }
-        } ?: emptyMap()
+        keyboard.bindings = liveBindings()
         val themed = keyboard.themedBackdrop()
         if (themed != null) root.background = themed
         else root.setBackgroundColor(keyboard.backdrop())
@@ -940,7 +948,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // Hidden as saved, then renamed: a hidden Shorthand must not hide the
         // Vault it became, while a pinned Emoji becomes a pinned GIFs.
         return ids.filter { it !in hiddenSet }.map { ToolIcon.canonical(it) }
-            .filter { it in known && (it != "pay" || walletOn) }.distinct()
+            .filter { it in known && CryptoApp.toolShown(it, settings) }.distinct()
     }
 
     // MARK: a panel's name in the strip (iOS Toolbar.showPanelHeader)
@@ -953,7 +961,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  panel, as the iPhone's shell has) and the panel's [title], with the
      *  tool's [icon] before it where iOS shows one. Returns the ‹, which is
      *  "panel:back" to the scenarios. */
-    private fun showStripTitle(title: String, onBack: (() -> Unit)?, icon: String? = null): View? {
+    private fun showStripTitle(title: String, onBack: (() -> Unit)?, icon: String? = null,
+                               encrypted: Boolean = false): View? {
         clearStripTitle()
         gPill?.closing = true
         if (!::toolIcons.isInitialized) return null
@@ -1009,15 +1018,38 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTag(com.arpit.glyf.R.id.qa_id, "strip:title:text")
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+        }, LinearLayout.LayoutParams(if (encrypted) LinearLayout.LayoutParams.WRAP_CONTENT else 0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, if (encrypted) 0f else 1f).apply {
             if (back == null && icon == null) leftMargin = start
             else if (back != null && icon == null) leftMargin = -dp(2)
         })
+        if (encrypted) {
+            row.addView(encryptedBadge(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+            row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        }
         toolbar.addView(row, 1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             .apply { leftMargin = overlap })
         stripTitleRow = row
         applySuggestionVisibility()
         return back
+    }
+
+    /** A lock and "Encrypted" beside the Vault's name (Arpit, 2026-12-13:
+     *  people should see the vault is safer than pinning in the clipboard). */
+    private fun encryptedBadge(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setTag(com.arpit.glyf.R.id.qa_id, "vault:encrypted")
+        contentDescription = "Encrypted"
+        addView(ToolIcon(this@GlyfIME, "lock", Glass.textSecondary).apply {
+            solid = true; weight = 1.6f; scale = 0.62f
+        }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { rightMargin = dp(3) })
+        addView(TextView(this@GlyfIME).apply {
+            text = "Encrypted"
+            Glass.style(this, 12f, Glass.MEDIUM, Glass.textSecondary)
+            maxLines = 1
+        })
     }
 
     /** The tools back on the strip, where a panel's name stood. */
@@ -1029,6 +1061,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     /** Every tool opens the same way from the strip and from the g menu. */
     private fun openTool(id: String) {
+        // A paid tool on the free plan: the paywall in its place.
+        val tool = if (id == "emoji") id else ToolIcon.canonical(id)
+        if (!allows(tool)) { showPaywall(tool); return }
         when (id) {
             "search" -> { dismissFeaturePanel(); enterSearch() }
             "clipboard" -> showClipboardPanel()
@@ -1056,8 +1091,11 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             "glyfs", "keys" -> showMyGlyfsPanel()
             "tempmail" -> showTempMailPanel()
             "style" -> showStylePanel()
-            // Paying is signed in the app's wallet, never in the keyboard.
-            "pay" -> showPayPanel(PayPanelView.Intent.Send(null, null, null))
+            // Paying is signed in the app's wallet, never in the keyboard; UPI
+            // hands over to the person's UPI app.
+            "pay" -> showPayTool()
+            "calculator" -> showCalculatorPanel()
+            "crypto" -> showCryptoPanel()
             // The keyboard's own settings, in the keyboard (iOS's shell screen).
             "settings" -> showSettingsPanel()
         }
@@ -1080,6 +1118,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  builds' stand-in words (DEBUG_TOOL "voicefake"). */
     private fun startDictation(script: String? = null) {
         if (dictation != null || !::toolbar.isInitialized) return
+        if (script == null && !allows("voice")) { showPaywall("voice"); return }
         // Gboard keeps its mic off a password field too.
         if (isSecureField()) { notice("No voice typing in a password field"); return }
         if (script == null && !com.arpit.glyf.MicPermissionActivity.granted(this)) {
@@ -1839,6 +1878,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             if (char != null && keyboard.shifted) { keyboard.shifted = false; keyboard.invalidate() }
             return
         }
+        // Pay with UPI: the field being filled takes the keys.
+        (featurePanel as? PaySwitchView)?.upi?.typing?.let { f ->
+            typeIntoStrip(id, char, f.stripText, { f.setStripText(it) }) { f.endStrip() }
+            if (char != null && keyboard.shifted) { keyboard.shifted = false; keyboard.invalidate() }
+            return
+        }
         // The trade panel's token search takes the letters while it is typed.
         (featurePanel as? TradePanelView)?.typing?.let { f ->
             typeIntoStrip(id, char, f.stripText, { f.setStripText(it) }) { f.endStrip() }
@@ -2074,9 +2119,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         if (stamp == settingsStamp) return
         settingsStamp = stamp
         settings = SettingsStore.load(this)
-        keyboard.bindings = settings.optJSONObject("bindings")?.let { b ->
-            b.keys().asSequence().associateWith { b.optString(it) }
-        } ?: emptyMap()
+        keyboard.bindings = liveBindings()
         applyTourHint()
     }
 
@@ -2776,6 +2819,13 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
         val tail = before.takeLast(120)
         notePhrases(before)
+        // Free shows words only (2026-12-13): no smart or instant chips, no
+        // prices, no plans or bookings, no AI suggestions.
+        if (!allows("stripChips")) {
+            cancelSuggestion()
+            if (stripChipKind in smartKinds) hideStripChip()
+            return false
+        }
         // Where the phone last was, for sunrise and sunset (the app shares it).
         if (settings.has("lastLat") && settings.has("lastLon"))
             SunAnswer.lastLocation = settings.optDouble("lastLat") to settings.optDouble("lastLon")
@@ -2785,6 +2835,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         var chip = Smart.chip(tail, vaultFields(), indianGrouping = region == "IN", rates = rates,
                               ownBooking = settings.optString("bookingLink"), ownWallet = ownWallet,
                               region = region, linkContext = before.takeLast(2048))
+        // A cashtag's price is Plus's too.
+        if (!allows("cashtags") && chip is Smart.Chip.Money &&
+            ((chip as Smart.Chip.Money).buy != null || Smart.cashtag(tail) != null)) chip = null
         // The person's own shorthand of the same name wins over ";date".
         (chip as? Smart.Chip.Convert)?.answer?.source?.takeIf { it in Smart.builtInShortcuts }?.let { token ->
             val snippets = VaultStore.load(this).optJSONArray("snippets")
@@ -2817,7 +2870,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // this runs on text that is usually just words.
         if (chip == null && tail.any { it == '$' || it.isDigit() }) {
             val backendURL = settings.optString("backendURL")
-            val ticker = if (tail.contains('$')) Smart.cashtag(tail) else null
+            val ticker = if (tail.contains('$') && allows("cashtags")) Smart.cashtag(tail) else null
             if (ticker != null) {
                 RatesStore.ensureToken(backendURL, ticker) { updateSuggestions() }
                 RatesStore.ensureFiat(backendURL) { updateSuggestions() }
@@ -3013,7 +3066,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // iOS asks for Full Access first; an Android keyboard always has
         // the network. A tap answers it as the server's AI answer chip does;
         // its ✕ keeps it away for these words.
-        val question = if (settings.optBoolean("candidates", true)) Smart.question(tail) else null
+        val question = if (settings.optBoolean("candidates", true) && allows("aiSuggestions")) Smart.question(tail) else null
         if (question != null) {
             cancelSuggestion()
             val shown = showStripChip("action", null, "AI answer", "", policyKey = question) {
@@ -3055,7 +3108,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         if (text.length < 12 || text.split(" ").size < 3 || text == suggestedFor ||
             (glyfWrote.isNotEmpty() && text.trim().endsWith(glyfWrote)) ||
             !settings.optBoolean("candidates", true) || !settings.optBoolean("aiSuggest", false) ||
-            incognitoField()) return
+            !allows("aiSuggestions") || incognitoField()) return
         main.postDelayed(suggestWork, 700)
     }
 
@@ -3109,7 +3162,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // The parity shots hold the clipboard as seeded (debug "cliphold"):
         // what the Mac copies meanwhile must not put a paste chip in them.
         val busy = searchActive || barActive || vaultEditActive || overlay != null ||
-            featurePanel != null || isSecureField() || qaClipHeld
+            featurePanel != null || isSecureField() || qaClipHeld || !allows("stripChips")
         val fresh = stamp > 0 && System.currentTimeMillis() - stamp < (StripPolicy.PASTE_FRESH * 1000).toLong() &&
             stamp != imePrefs.getLong("clipDone", -1)
         val typed = currentInputConnection?.getTextBeforeCursor(1, 0)?.isNotEmpty() == true
@@ -4467,8 +4520,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             // fields: decrypting the vault here ran on every pass); an email
             // field also offers a temp address beside your emails.
             val email = kind == "email"
+            val temp = email && allows("tempmail")
             var fill = kind?.let { Smart.chip("", vaultFields(), fieldKind = it) }
-            if (email) fill = Smart.withTempMail(fill)
+            if (temp) fill = Smart.withTempMail(fill)
             if (fill is Smart.Chip.Details) {
                 // One part each, Temp mail last (the old email chip's "Temp").
                 if (showDetailsChip("fill", fill, onValue = { field ->
@@ -4485,7 +4539,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                     currentInputConnection?.commitText(value, 1)
                     hideStripChip()
                 }) return
-            } else if (email) {
+            } else if (temp) {
                 // An address still live is shown and put in again, not a new
                 // one made (the chip cuts it short at the end).
                 val live = TempMailStore.load(this)?.takeIf { System.currentTimeMillis() < it.expiresAt }
@@ -5036,6 +5090,11 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     private fun dismissFeaturePanel() {
         (featurePanel as? GamesPanelView)?.stop()
+        // Closed while a UPI amount was typed: the letters again, not the digits.
+        if ((featurePanel as? PaySwitchView)?.upi?.typing != null && keyboard.mode != Mode.LETTERS) {
+            keyboard.mode = Mode.LETTERS
+            keyboard.rebuild()
+        }
         featurePanel?.let { root.removeView(it) }
         featurePanel = null
         emojiBoard = null
@@ -5068,7 +5127,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                            onBack: (() -> Unit)? = { showMenuGrid() },
                            pad: IntArray = intArrayOf(10, 2, 10, 8), icon: String? = null,
                            /** One of iOS's shell screens, which the Glass look heads. */
-                           shell: Boolean = true): PanelShell {
+                           shell: Boolean = true,
+                           /** The Vault: a lock and "Encrypted" by its name. */
+                           encrypted: Boolean = false): PanelShell {
         dismissFeaturePanel()
         keyboard.visibility = View.GONE
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -5117,8 +5178,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
         root.addView(panel)
         featurePanel = panel
-        val back = showStripTitle(title, onBack, icon)
-        if (header != null) fillShellHeader(header, title, onBack, back)
+        val back = showStripTitle(title, onBack, icon, encrypted)
+        if (header != null) fillShellHeader(header, title, onBack, back, encrypted)
         return PanelShell(panel, body, stage, back)
     }
 
@@ -5132,18 +5193,26 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     /** iOS's shell header in the Glass look: ‹ (the same step back as the
      *  strip's, options put away first), the name centred, ✕ in grey. */
-    private fun fillShellHeader(header: FrameLayout, title: String, onBack: (() -> Unit)?, stripBack: View?) {
+    private fun fillShellHeader(header: FrameLayout, title: String, onBack: (() -> Unit)?, stripBack: View?,
+                                encrypted: Boolean = false) {
         if (onBack != null) header.addView(ToolIcon(this, "chevron", Glass.textPrimary).apply {
             solid = true; weight = 1.7f; scale = 1.25f
             setTag(com.arpit.glyf.R.id.qa_id, "shell:back"); contentDescription = "Back"
             setOnClickListener { if (stripBack != null) stripBack.performClick() else onBack() }
         }, FrameLayout.LayoutParams(dp(44), FrameLayout.LayoutParams.MATCH_PARENT).apply { leftMargin = dp(4) })
-        header.addView(TextView(this).apply {
+        val name = TextView(this).apply {
             text = title
             Glass.style(this, 15f, Glass.SEMIBOLD)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        header.addView(if (!encrypted) name else LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(name)
+            addView(encryptedBadge(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
             leftMargin = dp(52); rightMargin = dp(52)
         })
@@ -5210,7 +5279,6 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             onOpen = { id -> openTool(id) },
             onDragOverStrip = { rawX -> showStripDropMarker(rawX) },
             onPinToStrip = { id, rawX -> pinToStrip(id, rawX) },
-            onSponsor = { showSponsorPanel(it) },
         )
         root.addView(menu, root.indexOfChild(keyboard) + 1,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, panelH))
@@ -5756,7 +5824,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  fold it looked as if nothing had been saved). */
     private fun showVaultPanel(reveal: String? = null) {
         if (glassLook) { showVaultList(reveal); return }
-        val (panel, body, stage, back) = panelShell("Vault", pad = intArrayOf(6, 0, 6, 0))
+        val (panel, body, stage, back) = panelShell("Vault", pad = intArrayOf(6, 0, 6, 0), encrypted = true)
         panel.tag = "vault"
         val tiles = mutableListOf<View>()
         for ((i, f) in vaultFields().withIndex()) tiles += vaultTile("vault:card:$i", f.title.uppercase(), f.value) {
@@ -5802,7 +5870,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  its edit button, each a tap to type; the "+" over the list and "Open
      *  in Glyf app ↗" under it. The same ids as the cards. */
     private fun showVaultList(reveal: String?) {
-        val (panel, body, stage, back) = panelShell("Vault", pad = intArrayOf(0, 0, 0, 8))
+        val (panel, body, stage, back) = panelShell("Vault", pad = intArrayOf(0, 0, 0, 8), encrypted = true)
         panel.tag = "vault"
         val rows = shellRows(body)
         fun oneLine(t: String) = t.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
@@ -6171,6 +6239,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 // Selling is a buy of USDC paid in the token.
                 showPayPanel(PayPanelView.Intent.Buy(PayPanelView.USDC, "USDC", null, payWith = mint, payWithSymbol = sym))
             },
+            // The Crypto app switched off: one tap turns it back on and opens it.
+            onMoreTools = if (CryptoApp.isOn(settings)) null else ({
+                settings.put("cryptoApp", true)
+                SettingsStore.save(this, settings.toString())
+                openTool("crypto")
+            }),
         )
         root.addView(panel, root.indexOfChild(keyboard),
             android.widget.LinearLayout.LayoutParams(
@@ -6185,17 +6259,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         dismissFeaturePanel()
         val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
         keyboard.visibility = View.GONE
-        val panel = PayPanelView(
-            this, keyboard.palette(),
-            backendURL = settings.optString("backendURL"),
-            walletAddress = settings.optString("walletAddress").takeIf { it.isNotEmpty() },
-            intent = intent,
-            onHandOff = { query -> dismissFeaturePanel(); openAppPath("pay", query) },
-            onConnect = { dismissFeaturePanel(); openAppPath("wallet") },
-            onToast = { notice(it) },
-            onClose = { dismissFeaturePanel() },
-            clipText = { com.arpit.glyf.store.ClipboardStore.clipText(this) },
-        )
+        val panel = payPanel(intent)
         root.addView(panel, root.indexOfChild(keyboard),
             android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT, keysH))
@@ -6209,6 +6273,156 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         },
             onBack = null, icon = "pay")
     }
+
+    private fun payPanel(intent: PayPanelView.Intent) = PayPanelView(
+        this, keyboard.palette(),
+        backendURL = settings.optString("backendURL"),
+        walletAddress = settings.optString("walletAddress").takeIf { it.isNotEmpty() },
+        intent = intent,
+        onHandOff = { query -> dismissFeaturePanel(); openAppPath("pay", query) },
+        onConnect = { dismissFeaturePanel(); openAppPath("wallet") },
+        onToast = { notice(it) },
+        onClose = { dismissFeaturePanel() },
+        clipText = { com.arpit.glyf.store.ClipboardStore.clipText(this) },
+    )
+
+    /** The Pay tool (2026-12-13): in India, UPI | Crypto with UPI first;
+     *  elsewhere the crypto panel alone. Crypto needs the wallet on, and
+     *  without it goes to Profile › Wallet in the app, as Buy and Sell do.
+     *  @param upi the side picked on the switch (null: UPI first). */
+    private fun showPayTool(upi: Boolean? = null) {
+        val india = UpiLink.available(settings.optString("region"), java.util.Locale.getDefault().country)
+        val wantUpi = india && upi != false
+        if (!wantUpi && !walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return }
+        if (!india) { showPayPanel(PayPanelView.Intent.Send(null, null, null)); return }
+        dismissFeaturePanel()
+        val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
+        keyboard.visibility = View.GONE
+        lateinit var wrap: PaySwitchView
+        wrap = PaySwitchView(this, wantUpi) { pick -> showPayTool(pick) }
+        wrap.show(if (wantUpi) UpiPanelView(this, keyboard.palette(),
+            // A field takes the keys: the switch steps aside and the panel
+            // shrinks to that field over the letters (or the digits).
+            onTyping = { typing, digits ->
+                wrap.typing(typing)
+                keyboard.visibility = if (typing) View.VISIBLE else View.GONE
+                wrap.layoutParams = (wrap.layoutParams as LinearLayout.LayoutParams).apply {
+                    height = if (typing) dp(52) else keysH
+                }
+                keyboard.mode = if (typing && digits) Mode.SYMBOLS1 else Mode.LETTERS
+                keyboard.shifted = false
+                keyboard.rebuild()
+            },
+            onPay = { app, id, link -> payWithUpi(app, id, link) })
+            else payPanel(PayPanelView.Intent.Send(null, null, null)))
+        root.addView(wrap, root.indexOfChild(keyboard),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, keysH))
+        featurePanel = wrap
+        showStripTitle("Pay", onBack = null, icon = "pay")
+    }
+
+    /** NPCI's OC 76A (2024) bars intent-based person-to-person UPI and the
+     *  apps decline upi://pay to a personal ID, so the ID is copied first
+     *  (no word about it: no copy toasts) and the app picked opens with the
+     *  link, for whatever it still fills; a merchant ID pays from the link.
+     *  An app that can't take the link opens as it is. */
+    private fun payWithUpi(app: String, id: String, link: String) {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", id))
+        val uri = android.net.Uri.parse(link)
+        val pkg = UpiLink.packageOf(app)
+        try {
+            if (pkg != null) {
+                val direct = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val open = if (direct.resolveActivity(packageManager) != null) direct
+                    else packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (open == null) { notice("$app isn't on this phone"); return }
+                startActivity(open)
+            } else {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Pay with")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            dismissFeaturePanel()
+        } catch (_: android.content.ActivityNotFoundException) {
+            notice("No UPI app on this phone")
+        }
+    }
+
+    /** A paid tool or feature on the free plan, over the keys
+     *  (PaywallPanelView): See plans opens the app's paywall. */
+    private fun showPaywall(id: String) {
+        dismissFeaturePanel()
+        if (!::toolbar.isInitialized) return
+        val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
+        keyboard.visibility = View.GONE
+        val panel = PaywallPanelView(this, keyboard.palette(), id,
+            onPlans = { dismissFeaturePanel(); openAppPath(Entitlements.PAYWALL_PATH) },
+            onNotNow = { dismissFeaturePanel() })
+        root.addView(panel, root.indexOfChild(keyboard),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, keysH))
+        featurePanel = panel
+        val glyph = when (id) {
+            "voice" -> "dictation"
+            "translateBar" -> "translate"
+            "boundKeys" -> "glyfs"
+            else -> if (ToolIcon.TOOLS.any { it.first == id }) id else "lock"
+        }
+        showStripTitle(Entitlements.name(id), onBack = null, icon = glyph)
+    }
+
+    /** The Calculator (free): its own ✕, so it takes the strip's room too,
+     *  as the clipboard does. Insert types the answer, a space before it
+     *  only when the text before has none. */
+    private fun showCalculatorPanel() {
+        dismissFeaturePanel()
+        val h = (if (keyboard.height > 0) keyboard.height else dp(216)) + toolbar.height
+        keyboard.visibility = View.GONE
+        toolbar.visibility = View.GONE
+        val session = inputSession
+        val panel = CalculatorPanelView(this, keyboard.palette(),
+            mode = settings.optString("calcMode", "simple"),
+            onMode = { mode ->
+                settings.put("calcMode", mode)
+                SettingsStore.save(this, settings.toString())
+            },
+            onInsert = { answer ->
+                val ic = currentInputConnection
+                if (session == inputSession && ic != null)
+                    ic.commitText(Smart.spaced(answer, ic.getTextBeforeCursor(1, 0)?.toString()), 1)
+                dismissFeaturePanel()
+            },
+            onClose = { dismissFeaturePanel() })
+        root.addView(panel, root.indexOfChild(keyboard),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h))
+        featurePanel = panel
+    }
+
+    /** The Crypto app (CryptoApp): Uniswap, Definitive and NEAR Intents
+     *  (each its own panel, as the menu's top row had them), Send crypto
+     *  and Buy. */
+    private fun showCryptoPanel() {
+        val (_, body) = panelShell("Crypto", pad = intArrayOf(0, 0, 0, 8), icon = "crypto")
+        val rows = shellRows(body)
+        for (row in CryptoApp.rows) {
+            val qa = "crypto:${row.id}"
+            when (row) {
+                is CryptoApp.Row.Sponsor -> rows.row(ShellRows.Row(row.title,
+                    leading = SponsorMarkView(this, row.sponsor), qaId = qa) { showSponsorPanel(row.sponsor) })
+                CryptoApp.Row.Send -> rows.row(ShellRows.Row(row.title, glyph = "arrowup", qaId = qa) {
+                    if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet") }
+                    else showPayPanel(PayPanelView.Intent.Send(null, null, null))
+                })
+                CryptoApp.Row.Buy -> rows.row(ShellRows.Row(row.title, glyph = "plus", qaId = qa) {
+                    if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet") } else buySol()
+                })
+            }
+        }
+        rows.flush()
+    }
+
+    /** Buying SOL with what the wallet holds, Jupiter's route. */
+    private fun buySol() = showPayPanel(PayPanelView.Intent.Buy(PayPanelView.WSOL, "SOL",
+        RatesStore.cryptoUsd("SOL")?.let { "$" + String.format(java.util.Locale.US, "%.2f", it) }))
 
     // MARK: Trading (android-trade): the trade chip and panel, the g menu's
     // Uniswap and Definitive panels, and the strip's recommended action.
@@ -6331,11 +6545,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         showStripTitle(TradeQuote.headerTitle(intent), onBack = null, icon = TradeQuote.headerIcon(intent))
     }
 
-    /** A sponsor's panel from the g menu's top row: everything it does as
+    /** A sponsor's panel from the Crypto app: everything it does as
      *  rows, the trade typed first (SponsorMenu, SponsorPanel). */
     private fun showSponsorPanel(sponsor: SponsorMenu.Sponsor) {
         val typed = currentInputConnection?.getTextBeforeCursor(200, 0)?.toString().orEmpty()
-        val (_, body) = panelShell(sponsor.title, pad = intArrayOf(0, 0, 0, 8))
+        // Its way back is the Crypto app, where its row is (2026-12-13).
+        val (_, body) = panelShell(sponsor.title, onBack = { showCryptoPanel() }, pad = intArrayOf(0, 0, 0, 8))
         SponsorPanel.fill(this, shellRows(body), sponsor, typed,
             onOption = { sponsorOption(it, typed) },
             onChain = { SponsorMenu.flashChain = it; showSponsorPanel(sponsor) })
@@ -6345,9 +6560,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         when (val a = SponsorMenu.action(option, typed, SponsorMenu.flashChain)) {
             is SponsorMenu.Action.Trade -> showTradePanel(a.intent)
             is SponsorMenu.Action.OpenApp -> { dismissFeaturePanel(); openAppPath(a.path) }
-            // Buying SOL with what the wallet holds, Jupiter's route.
-            SponsorMenu.Action.SolanaSwap -> showPayPanel(PayPanelView.Intent.Buy(PayPanelView.WSOL, "SOL",
-                RatesStore.cryptoUsd("SOL")?.let { "$" + String.format(java.util.Locale.US, "%.2f", it) }))
+            SponsorMenu.Action.SolanaSwap -> buySol()
             null -> {}
         }
     }
@@ -7416,6 +7629,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** Translate takes the strip's place, the way it does on iOS. */
     private fun runTranslateOnField() {
         if (translateStrip != null) { exitTranslate(); return }
+        if (!allows("translateBar")) { showPaywall("translateBar"); return }
         if (isSecureField()) return
         dismissFeaturePanel()
         val strip = LinearLayout(this).apply {

@@ -26,9 +26,10 @@ export interface Caps {
   window?: "day" | "week";
 }
 
-/** Free's runs count over a week (env.freeRunsPerDay, 50), used whenever
- *  (Arpit, 2026-10-14: "free to 50 runs per week"); paid plans keep their
- *  day. The week starts Monday, 00:00 UTC. */
+/** Free's runs count over a week (env.freeRunsPerDay), used whenever
+ *  (Arpit, 2026-10-14: "free to 50 runs per week"; 10 a week since
+ *  2026-12-13, when everything but typing, the Calculator and the Vault went
+ *  paid); paid plans keep their day. The week starts Monday, 00:00 UTC. */
 
 /** A paid plan's day, per kind. Sized so that a month of every cap spent,
  *  every day, still costs under half of what the cheapest way to buy the
@@ -182,7 +183,8 @@ export interface Allowance {
   ok: boolean;
   /** Runs left today after this one. */
   remaining: number;
-  reason?: "day" | "burst";
+  /** "plan": the plan gets none of this at all (free, for a paid feature). */
+  reason?: "day" | "burst" | "plan";
 }
 
 /** One model call's worth of permission: the minute first (cheap to refuse),
@@ -200,8 +202,9 @@ export async function allow(
   return { ok: true, remaining: day };
 }
 
-export function refusal(reason: "day" | "burst" | undefined, plan: Plan): string {
+export function refusal(reason: Allowance["reason"], plan: Plan): string {
   if (reason === "burst") return "Too fast. Wait a moment and try again";
+  if (reason === "plan") return "Plus feature";
   return plan === "free"
     ? "This week's free runs are used up. They come back Monday"
     : "Daily runs used up. They come back tomorrow";

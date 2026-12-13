@@ -38,14 +38,18 @@ export const env = {
   /** The models and each plan's day are set here in code, never by the
    *  environment: a stale Railway variable once kept production on a slow
    *  chain with the old caps. Tests may still change them in-process. */
-  /** A free plan's runs, counted over a week since 14 Oct 2026 (Arpit:
-   *  "free to 50 runs per week"; lib/limits.ts capsFor). Plus and Max keep a
-   *  day's (PAID_PER_DAY). The name stays for the tests that change it. */
-  freeRunsPerDay: 50,
-  /** The strip's suggestions have their own allowance and never spend a run. */
-  freeSuggestionsPerDay: 100,
-  /** So do the translate bar's translations. */
-  freeTranslationsPerDay: 100,
+  /** A free plan's runs, counted over a week since 14 Oct 2026; 10 since
+   *  13 Dec 2026 (Arpit: "move all features to paid features now ... we
+   *  need to be out with paid features asap on store"; shared/plans/
+   *  features.json freeRunsPerWeek; lib/limits.ts capsFor). Plus and Max
+   *  keep a day's (PAID_PER_DAY). The name stays for the tests that change it. */
+  freeRunsPerDay: 10,
+  /** The strip's suggestions have their own allowance and never spend a run.
+   *  None on free since 13 Dec 2026: AI suggestions are a Plus feature, and
+   *  /suggest answers free with 402 plan_required (Guard.locked). */
+  freeSuggestionsPerDay: 0,
+  /** So do the translate bar's translations, which are paid too (13 Dec). */
+  freeTranslationsPerDay: 0,
   /** §8.3 fallback chains, most-preferred first, measured 2026-09-26 for
    *  speed and price (docs/BACKEND.md 5.10). Paid OpenRouter models only,
    *  every request denying data collection (requestOptions): no free tier,

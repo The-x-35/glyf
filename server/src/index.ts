@@ -38,6 +38,7 @@ import { namesRoutes } from "./routes/names.js";
 import { nearRoutes } from "./routes/near.js";
 import { payRoutes } from "./routes/pay.js";
 import { privateAIHooks, privateAIRoutes } from "./lib/privateai.js";
+import { byokHooks } from "./lib/byok.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -74,6 +75,7 @@ export function buildApp(kv: KV = defaultKV()) {
   // is open by accident.
   protectRoutes(app, { limits });
   privateAIHooks(app, kv);
+  byokHooks(app);
   const library = new GlyfLibrary(kv);
   app.decorate("glyfKV", kv);
 

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { checkPlan, localAsk, needsTidy, planByRules, readsTidy, roughEnough, type ActIntent } from "../lib/act.js";
 import { rightNow } from "../lib/answers.js";
-import type { Guard } from "../lib/guard.js";
+import { PLAN_REQUIRED, type Guard } from "../lib/guard.js";
 import { TTLCache } from "../lib/cache.js";
 import { DETAIL_KINDS, detailNamed, type DetailKind } from "../lib/details.js";
 import { readTyping } from "../lib/reading.js";
@@ -22,7 +22,8 @@ import { mayAct, type Action } from "../lib/actions.js";
  * to the suggestion chain (small and cheap) reads the sentence.
  * Nobody asked for this read, so it never spends one of their runs: it has
  * its own allowance (Guard.suggest), and only a read by the model counts
- * against it. Tapping the chip is a run.
+ * against it. Tapping the chip is a run. Free gets none since 13 Dec 2026:
+ * 402 {ok:false, error:"Plus feature", code:"plan_required"}.
  */
 
 const SuggestSchema = z.object({
@@ -84,6 +85,10 @@ export function suggestRoutes(app: FastifyInstance, guard: Guard): void {
   app.post("/suggest", async (req, reply) => {
     const parsed = SuggestSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ ok: false, error: "Bad request" });
+    // AI suggestions are Plus and Max only since 13 Dec 2026 (Arpit: "move
+    // all features to paid features now"): free hears so before the rules
+    // or the cache can answer, with a code the keyboard opens the paywall on.
+    if (await guard.locked(req, parsed.data.deviceId, "suggest")) return reply.code(402).send(PLAN_REQUIRED);
     const text = parsed.data.text.trim();
     const kinds = [...new Set(parsed.data.kinds ?? [])].filter((k): k is DetailKind =>
       (DETAIL_KINDS as readonly string[]).includes(k)).sort();
@@ -113,7 +118,9 @@ export function suggestRoutes(app: FastifyInstance, guard: Guard): void {
         suggestion = suggestionFor(text, "rewrite", null);
       } else {
         const gate = await guard.suggest(req, parsed.data.deviceId);
-        if (!gate.ok) return reply.code(429).send({ ok: false, error: gate.message });
+        if (!gate.ok) return gate.reason === "plan"
+          ? reply.code(402).send(PLAN_REQUIRED)
+          : reply.code(429).send({ ok: false, error: gate.message });
         const read = await readTyping(text, kinds, wantsActions);
         // The same second look hold space gives the router's word: "can u
         // send me the invoice" is a message to tidy, not something to write.

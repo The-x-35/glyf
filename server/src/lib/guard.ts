@@ -9,17 +9,27 @@ import type { FastifyRequest } from "fastify";
 import { verifySession } from "./identity.js";
 import { allow, capsFor, refusal, suggestCapsFor, translateCapsFor, type Allowance, type Caps, type Limiter, type Plan } from "./limits.js";
 import { Users } from "./users.js";
+import { allowBurstOnly, byokActive } from "./byok.js";
 
 export interface GuardDeps {
   limits: Limiter;
   users?: Users;
   verify?: (token: string) => Promise<string | null>;
   freePerDay: number;
-  /** The strip's suggestions a free plan gets a day (their own count). */
+  /** The strip's suggestions a free plan gets a day (their own count; 0, so
+   *  none, since 13 Dec 2026). */
   freeSuggestionsPerDay?: number;
-  /** The translate bar's translations a free plan gets a day (their own count). */
+  /** The translate bar's translations a free plan gets a day (their own
+   *  count; 0 since 13 Dec 2026). */
   freeTranslationsPerDay?: number;
 }
+
+/** What a free phone hears when it asks for something only Plus and Max
+ *  get (Arpit, 2026-12-13: "move all features to paid features now"). 402
+ *  and its own code, so a keyboard can tell "pay to use this" from "used up
+ *  for today" (429) and open the paywall (glyf://open?path=paywall) instead
+ *  of just saying no. */
+export const PLAN_REQUIRED = { ok: false, error: "Plus feature", code: "plan_required" } as const;
 
 export interface Verdict extends Allowance {
   plan: Plan;
@@ -58,30 +68,47 @@ export class Guard {
   async spend(req: FastifyRequest, deviceId: string, now = new Date()): Promise<Verdict> {
     const { key, plan } = await this.who(req, deviceId);
     const caps = capsFor(plan, this.deps.freePerDay);
-    const verdict = await allow(this.deps.limits, key, caps, now);
+    // On the person's own OpenRouter key (lib/byok.ts) only the minute counts.
+    const verdict = await (byokActive() ? allowBurstOnly : allow)(this.deps.limits, key, caps, now);
     return { ...verdict, plan, key, message: refusal(verdict.reason, plan) };
+  }
+
+  private capsApart(kind: "suggest" | "translate", plan: Plan): Caps {
+    return kind === "suggest"
+      ? suggestCapsFor(plan, this.deps.freeSuggestionsPerDay ?? 0)
+      : translateCapsFor(plan, this.deps.freeTranslationsPerDay ?? 0);
+  }
+
+  /** True when this plan gets none of a kind at all: free, since 13 Dec
+   *  2026, for the strip's AI suggestions and the translate bar. The routes
+   *  ask before anything else (the rules and the cache included), so free
+   *  hears PLAN_REQUIRED rather than an answer that happened to be cached. */
+  async locked(req: FastifyRequest, deviceId: string, kind: "suggest" | "translate"): Promise<boolean> {
+    const { plan } = await this.who(req, deviceId);
+    return this.capsApart(kind, plan).runsPerDay <= 0;
   }
 
   /** Spends one of the strip's suggestions, never a run: they are counted
    *  under their own key, so a day of chatting can't use up the runs someone
    *  holds space for. */
   suggest(req: FastifyRequest, deviceId: string, now = new Date()): Promise<Verdict> {
-    return this.spendApart(req, deviceId, "suggest", plan =>
-      suggestCapsFor(plan, this.deps.freeSuggestionsPerDay ?? 100),
+    return this.spendApart(req, deviceId, "suggest",
       "No more suggestions today. They come back tomorrow", now);
   }
 
   /** Spends one of the translate bar's translations, never a run. */
   translate(req: FastifyRequest, deviceId: string, now = new Date()): Promise<Verdict> {
-    return this.spendApart(req, deviceId, "translate", plan =>
-      translateCapsFor(plan, this.deps.freeTranslationsPerDay ?? 100),
+    return this.spendApart(req, deviceId, "translate",
       "No more translations today. They come back tomorrow", now);
   }
 
-  private async spendApart(req: FastifyRequest, deviceId: string, kind: string,
-    capsOf: (plan: Plan) => Caps, usedUp: string, now: Date): Promise<Verdict> {
+  private async spendApart(req: FastifyRequest, deviceId: string, kind: "suggest" | "translate",
+    usedUp: string, now: Date): Promise<Verdict> {
     const { key, plan } = await this.who(req, deviceId);
-    const verdict = await allow(this.deps.limits, `${kind}:${key}`, capsOf(plan), now);
+    const caps = this.capsApart(kind, plan);
+    // A plan with none of this kind is a plan question, not a used-up day.
+    if (caps.runsPerDay <= 0) return { ok: false, remaining: 0, reason: "plan", plan, key, message: PLAN_REQUIRED.error };
+    const verdict = await (byokActive() ? allowBurstOnly : allow)(this.deps.limits, `${kind}:${key}`, caps, now);
     const message = verdict.reason === "burst" ? refusal("burst", plan) : usedUp;
     return { ...verdict, plan, key, message };
   }

@@ -43,6 +43,10 @@ class MarketPanelView(
     price: String?,
     private val onBuy: (symbol: String, price: String?) -> Unit,
     private val onSell: (symbol: String) -> Unit,
+    /** With the Crypto app switched off (settings `cryptoApp`), a small
+     *  "More crypto tools" that switches it back on and opens it (Arpit,
+     *  2026-12-13: the switch hides only the app; prices and this card stay). */
+    private val onMoreTools: (() -> Unit)? = null,
 ) : FrameLayout(ctx) {
 
     companion object {
@@ -123,6 +127,15 @@ class MarketPanelView(
             ranges.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)).apply { marginEnd = dp(4) })
         }
         ranges.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        onMoreTools?.let { more ->
+            ranges.addView(label("More crypto tools", 11f, true, palette.ink).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(10), 0)
+                background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(palette.key) }
+                setTag(com.arpit.glyf.R.id.qa_id, "market:moretools")
+                setOnClickListener { more() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)).apply { marginEnd = dp(8) })
+        }
         ranges.addView(label("CoinGecko", 10f, false, palette.inkSoft))
         body.addView(ranges)
 

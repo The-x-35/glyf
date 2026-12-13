@@ -34,7 +34,64 @@ object BackendClient {
     fun session(conn: HttpURLConnection) {
         bearer?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
         privateAI?.let { conn.setRequestProperty("X-Glyf-AI", it) }
+        currentByokKey()?.let { conn.setRequestProperty(BYOK_HEADER, it) }
     }
+
+    // ---- Bring your own AI ------------------------------------------------
+    // When the person connected their own OpenRouter account in the app
+    // (Profile › AI provider), the app writes bridge/byok.json
+    // {"provider":"openrouter","key":"sk-or-…"} and every call carries the key
+    // as X-Glyf-OpenRouter-Key: the server answers this phone's AI on their
+    // account (server lib/byok.ts). iOS's twin is Bridge/BYOK.swift.
+
+    const val BYOK_HEADER = "X-Glyf-OpenRouter-Key"
+    private val OPENROUTER_KEY = Regex("^sk-or-[A-Za-z0-9._-]{8,256}$")
+
+    /** The app's bridge folder (filesDir/bridge); found on first use when
+     *  nothing set it. */
+    @Volatile
+    @JvmStatic
+    var byokDir: java.io.File? = null
+
+    @JvmStatic
+    fun isOpenRouterKey(value: String): Boolean = OPENROUTER_KEY.matches(value)
+
+    /** The key in byok.json's text, or null for anything else. */
+    @JvmStatic
+    fun byokKeyFromJson(json: String?): String? = try {
+        val o = JSONObject(json ?: return null)
+        val key = o.optString("key")
+        if (o.optString("provider") == "openrouter" && isOpenRouterKey(key)) key else null
+    } catch (_: Exception) { null }
+
+    /** The key in `dir`/byok.json, or null. */
+    @JvmStatic
+    fun byokKeyIn(dir: java.io.File?): String? {
+        val f = java.io.File(dir ?: return null, "byok.json")
+        return if (f.exists()) byokKeyFromJson(runCatching { f.readText() }.getOrNull()) else null
+    }
+
+    @Volatile private var byokCache: Pair<Long, String?>? = null
+
+    /** byok.json in the app's bridge folder, read again only when it changes
+     *  (every call asks). */
+    private fun currentByokKey(): String? {
+        val dir = byokDir ?: appBridgeDir()?.also { byokDir = it } ?: return null
+        val f = java.io.File(dir, "byok.json")
+        val stamp = if (f.exists()) f.lastModified() else -1L
+        byokCache?.let { if (it.first == stamp) return it.second }
+        val key = if (stamp < 0) null else byokKeyIn(dir)
+        byokCache = stamp to key
+        return key
+    }
+
+    /** The IME runs in the app's own process: its Application gives the
+     *  same filesDir/bridge the app writes (store/Stores.kt Bridge.dir). */
+    private fun appBridgeDir(): java.io.File? = try {
+        val app = Class.forName("android.app.ActivityThread")
+            .getMethod("currentApplication").invoke(null) as? android.content.Context
+        app?.let { java.io.File(it.filesDir, "bridge") }
+    } catch (_: Throwable) { null }
 
     /** POST /report — flag an AI result (Google Play's AI-Generated Content
      *  policy). `onDone(true)` once the server has it. */

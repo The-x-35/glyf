@@ -6,6 +6,10 @@ import { signedInApp } from "./helpers.js";
 
 beforeAll(() => {
   env.mockAI = true;
+  // Free gets no AI suggestions since 13 Dec 2026 (402 plan_required, which
+  // suggest.test.ts covers); these tests are about what a suggestion says,
+  // so the signed-in test phone gets an allowance.
+  env.freeSuggestionsPerDay = 100;
 });
 
 describe("checking a model's action", () => {

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../core/ai_consent.dart';
 import '../core/auth.dart';
 import '../core/bridge.dart';
+import '../core/crypto_app.dart';
 import '../core/glyf_api.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
@@ -19,8 +20,8 @@ import 'talking_orb.dart';
 
 /// Onboarding: sign in with Apple or Google, meet the orb, tell it what to
 /// remember, make the keyboard yours, turn it on (with "What Glyf sends" as
-/// a sheet on the first Open), then Maps, Calendar and Google Meet on one
-/// screen, and home, where a floating button offers the tour. One screen,
+/// a sheet on the first Open), then Maps, Calendar, Google Meet and Crypto
+/// tools on one screen, and home, where a floating button offers the tour. One screen,
 /// steps slide through an AnimatedSwitcher (no PageView, so both humans and
 /// UI tests can address everything directly).
 class OnboardingFlow extends StatefulWidget {
@@ -192,6 +193,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       if (resume == 'tools') {
         unawaited(_loadLocation());
         unawaited(_loadCalendarStep());
+        unawaited(CryptoApp.load());
       }
       if (resume == 'details') _prefillFromAccount();
       if (resume == 'setup') {
@@ -521,6 +523,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_steps[_step] == 'tools') {
       unawaited(_loadLocation());
       unawaited(_loadCalendarStep());
+      unawaited(CryptoApp.load());
     }
     Telemetry.log('onboarding_step_view', {'step': _steps[_step]});
   }
@@ -1229,6 +1232,22 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             onTap: _busy ? null : _connectMeet,
             note: _meetNote,
           ),
+          const SizedBox(height: 10),
+          // The keyboard's Crypto app, on unless turned off here or on Home
+          // (Arpit, 2026-12-13). Off hides only that app, never the wallet.
+          ValueListenableBuilder<bool>(
+            valueListenable: CryptoApp.enabled,
+            builder: (context, on, _) => _toolRow(
+              id: 'onb:tools:crypto',
+              lead: const Text('🪙', style: TextStyle(fontSize: 21)),
+              title: 'Crypto tools',
+              detail: 'Swaps, prices and payments as you type',
+              on: on,
+              action: '',
+              onTap: null,
+              toggle: (v) => CryptoApp.set(v, from: 'onboarding'),
+            ),
+          ),
           const Spacer(flex: 3),
           _pill('Continue', onTap: _advance),
           const SizedBox(height: 20),
@@ -1376,7 +1395,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   /// One tool on the Connect your tools step: what it's for, and either its
   /// own Turn on (which asks the phone) or a tick once it's on. What went
-  /// wrong, if anything, says so under the row.
+  /// wrong, if anything, says so under the row. A choice that asks the phone
+  /// for nothing (Crypto tools) is a [toggle]: a switch either way.
   Widget _toolRow({
     required String id,
     required Widget lead,
@@ -1386,6 +1406,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     required String action,
     required VoidCallback? onTap,
     String? note,
+    ValueChanged<bool>? toggle,
   }) =>
       Semantics(
         identifier: id,
@@ -1406,6 +1427,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 ]),
               ),
               const SizedBox(width: 10),
+              if (toggle != null)
+                CupertinoSwitch(value: on, activeTrackColor: Glass.ink, onChanged: toggle)
+              else
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
                 child: on

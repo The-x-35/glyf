@@ -172,8 +172,16 @@ struct GlyfSettings: Codable, Equatable {
     /// translate last detected it. Where English drafts get translated to.
     var translateOther: String? = nil
     /// Voice typing's style pill, as last picked (VoiceLink.Style raw value;
-    /// nil = As spoken, nothing sent).
+    /// nil = Clean, the default since 2026-12-11).
     var voiceStyle: String? = nil
+    /// The Crypto app in the g menu (Arpit, 2026-12-13): the app's Home
+    /// switch and onboarding set it; nil = shown. Off hides only the Crypto
+    /// app: $ticker chips, charts and Buy/Sell stay.
+    var cryptoApp: Bool? = nil
+    /// The Calculator app's last layout ("simple" / "scientific") and angle
+    /// unit for its trig keys.
+    var calcMode: String? = nil
+    var calcDegrees: Bool? = nil
     /// false turns off going back to the app the keyboard was in after
     /// Glyf opened for voice (the keyboard stops reading the host app's id,
     /// which uses private API: HostAppID). nil = on.

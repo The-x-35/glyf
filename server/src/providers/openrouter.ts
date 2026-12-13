@@ -1,6 +1,7 @@
 import { env } from "../env.js";
 import { createHash } from "node:crypto";
 import { aiContext, noteNearAI, sha256 } from "../lib/privateai.js";
+import { byokCodeFor, ByokError, byokKey, noteByokRefusal } from "../lib/byok.js";
 import { KEEP_PLACEHOLDERS, SecretVault } from "../lib/secrets.js";
 
 /** §8: OpenRouter, backend only, OpenAI-compatible, streamed — plus any
@@ -33,13 +34,18 @@ export function endpointFor(spec: string): Endpoint | null {
   const prefix = colon > 0 ? spec.slice(0, colon) : "";
   const rest = colon > 0 ? spec.slice(colon + 1) : "";
   const provider = PROVIDERS[prefix];
+  // A phone that brought its own OpenRouter key (lib/byok.ts) is answered on
+  // that key and nothing else: Glyf's own providers are skipped.
+  const own = byokKey();
   if (provider && rest) {
+    if (own) return null;
     const key = provider.key();
     return key ? { url: provider.url, key, model: rest, openrouter: false } : null;
   }
   const model = prefix === "openrouter" && rest ? rest : spec;
-  return env.openrouterKey ? { url: "https://openrouter.ai/api/v1/chat/completions",
-    key: env.openrouterKey, model, openrouter: true } : null;
+  const key = own ?? env.openrouterKey;
+  return key ? { url: "https://openrouter.ai/api/v1/chat/completions",
+    key, model, openrouter: true } : null;
 }
 
 const createSha256 = () => createHash("sha256");
@@ -55,7 +61,9 @@ function chainFor(tier: Tier): string[] {
   // through to another provider would send its typing somewhere it said no
   // to. Without a NEAR AI key the ask is ignored, so nothing breaks before
   // one is set.
-  if (aiContext()?.near && env.nearAIKey) return tier === "smart" ? env.nearAISmartModels : env.nearAIModels;
+  // A phone's own OpenRouter key wins over private AI: NEAR AI runs on
+  // Glyf's account, and this request is on theirs.
+  if (aiContext()?.near && env.nearAIKey && !byokKey()) return tier === "smart" ? env.nearAISmartModels : env.nearAIModels;
   return tier === "smart" ? env.smartModels : tier === "suggest" ? env.suggestModels
     : tier === "answer" ? env.answerModels : env.fastModels;
 }
@@ -202,7 +210,10 @@ async function completeMasked(
   if (env.mockAI) {
     return mockStream(messages, handlers);
   }
-  const models = readyModels(chainFor(tier));
+  // Cooldowns are about Glyf's own keys: a phone on its own key tries the
+  // whole chain, and its refusals never cool a model for anyone else.
+  const own = byokKey() !== null;
+  const models = own ? chainFor(tier) : readyModels(chainFor(tier));
   const attempts: Attempt[] = [];
 
   // Whether the model being tried has put anything in front of the person:
@@ -256,6 +267,17 @@ async function completeMasked(
         stallTimer = setTimeout(() => attempt.abort(), last ? Math.max(handlers.stallMs, LAST_FIRST_BYTE_MS) : handlers.stallMs);
       }
       if (!res.ok || !res.body) {
+        if (own) {
+          // The person's key refused or out of credit: every other model
+          // would answer the same, so say so now.
+          const code = byokCodeFor(res.status);
+          if (code) {
+            noteByokRefusal(code);
+            throw new ByokError(code);
+          }
+          attempts.push({ model, status: res.status });
+          continue;
+        }
         if (res.status === 429) noteRateLimited(model, res.headers.get("retry-after"));
         // A key the provider refuses won't work on the next request either:
         // skip that model for ten minutes rather than pay a round trip each time.
@@ -289,7 +311,7 @@ async function completeMasked(
       }
       return { text, model, attempts };
     } catch (err) {
-      if (handlers.signal?.aborted) throw err;
+      if (handlers.signal?.aborted || err instanceof ByokError) throw err;
       attempts.push({ model, status: attempt.signal.aborted ? "slow" : (err as Error).name || "error" });
       dropped();
     } finally {

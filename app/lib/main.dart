@@ -27,8 +27,11 @@ import 'wallet/wallet_screen.dart';
 import 'wallet/wallet_flow.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'onboarding/tour_scenarios.dart';
+import 'profile/ai_provider_screen.dart';
 import 'profile/connected_tools_screen.dart';
+import 'profile/openrouter_connect.dart';
 import 'profile/keyboard_screen.dart';
+import 'profile/paywall_sheet.dart';
 import 'shell/app_shell.dart';
 import 'vault/vault_screen.dart';
 
@@ -158,6 +161,13 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
     // Phantom answering a step of a Flash order on Solana
     // (lib/wallet/flash_solana.dart): the trade that's waiting takes it.
     if (PhantomRequests.handle(uri)) return;
+    if (uri.host == 'openrouter') {
+      // tryglyf.com/openrouter-callback handing back OpenRouter's code
+      // (Profile › AI provider): the screen shows it being swapped for a key.
+      _push('ai-provider', (_) => const AiProviderScreen(), replace: false);
+      OpenRouterConnect.handleCallback(uri);
+      return;
+    }
     if (uri.host == 'phantom') {
       // Phantom's answer to Connect or to a payment: finished on its own
       // screen, which sends the signed payment on.
@@ -174,7 +184,7 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       _push('evm-wallet', (_) => const EvmWalletScreen(), replace: false);
       return;
     }
-    if (uri.host == 'open' && uri.queryParameters['path']?.startsWith('pay') == true) {
+    if (isPayLink(uri)) {
       // The keyboard's pay strip took the amount already: this is the flash
       // on the way into Phantom. Inside the tour it stays practice.
       final path = Uri.parse(uri.queryParameters['path']!);
@@ -253,6 +263,15 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
           _push('settings', (_) => const KeyboardScreen(), replace: false);
           return;
       }
+    }
+    if (isPaywallLink(uri)) {
+      // glyf://open?path=paywall: a locked tool in the keyboard, or a 402
+      // plan_required from the server (2026-12-13: everything but typing,
+      // the Calculator and the Vault is Plus or Max). One sheet however
+      // often it's sent.
+      final context = navigatorKey.currentState?.overlay?.context;
+      if (context != null) showPaywallOnce(context, reason: 'keyboard');
+      return;
     }
     if (uri.host == 'demo') {
       // glyf://demo?chat=investor opens that chat of the tour.

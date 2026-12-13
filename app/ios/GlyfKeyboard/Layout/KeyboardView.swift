@@ -165,7 +165,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
                     kv.returnEnabled = returnEnabled
                 }
                 // A digit pad is Apple's pad: no bound keys on it.
-                if let c = spec.char, !spec.pad { kv.isBound = s.bindings[c] != nil }
+                if let c = spec.char, !spec.pad { kv.isBound = boundKeysOn && s.bindings[c] != nil }
                 kv.shifted = shiftActive
                 kv.setShiftState(shift)
                 addSubview(kv)
@@ -176,10 +176,13 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         setNeedsLayout()
     }
 
+    /// Bound keys are Plus (2026-12-13): no dots on the free plan.
+    private var boundKeysOn: Bool { Entitlements.allows("boundKeys") }
+
     func refreshBindings() {
         let s = SettingsStore.current
         for kv in keys {
-            if let c = kv.spec.char, !kv.spec.pad { kv.isBound = s.bindings[c] != nil }
+            if let c = kv.spec.char, !kv.spec.pad { kv.isBound = boundKeysOn && s.bindings[c] != nil }
         }
     }
 
