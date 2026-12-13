@@ -251,6 +251,11 @@ final class KeyTouchTests: XCTestCase {
 /// row, and the comma and period keys beside the space bar. The defaults
 /// must be today's keyboard exactly, and no choice may change a key's size.
 final class KeyboardLayoutChoiceTests: XCTestCase {
+    // These pin iOS 26's geometry (fractional frames, 1.35-letter side
+    // keys); iOS 27's is KeyMetricsModernTests.
+    override func setUp() { super.setUp(); KeyMetrics.modernGeometryOverride = false }
+    override func tearDown() { KeyMetrics.modernGeometryOverride = nil; super.tearDown() }
+
 
     private let widths: [CGFloat] = [390, 402, 420, 440]
 

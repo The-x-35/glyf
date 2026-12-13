@@ -1,4 +1,5 @@
 import UIKit
+import ImageIO
 
 /// How the return key looks for the focused field, measured against
 /// Apple's keyboard on the iOS 26.5 simulator and an iPhone 16 Pro: its
@@ -22,7 +23,7 @@ struct ReturnFace: Equatable {
 final class KeyView: UIControl {
 
     let spec: KeySpec
-    private let label = UILabel()
+    private let label = KeyLetterLabel()
     /// The letters under a pad digit.
     private let subtitle = UILabel()
     private let icon = UIImageView()
@@ -35,6 +36,11 @@ final class KeyView: UIControl {
     /// once per class and size by KeyFaces and shared by every key like it.
     /// Under the glyphs; empty without a theme.
     private let faceLayer = CALayer()
+    /// iOS 27's exact key corners (AppleKeyCorner), over the face.
+    private let cornerPatch = CALayer()
+    /// iOS 27's exact function-key icon (AppleKeyIcon), over everything.
+    private let iconPatch = CALayer()
+    private var shiftState: ShiftState = .off
     private var facePressed = false
     private var faceSize = CGSize.zero
     /// A theme's legend style: hairline copies, a glow's second pass and a
@@ -72,6 +78,10 @@ final class KeyView: UIControl {
         layer.insertSublayer(textureLayer, at: 0)
         faceLayer.isHidden = true
         layer.insertSublayer(faceLayer, at: 0)
+        cornerPatch.isHidden = true
+        cornerPatch.magnificationFilter = .nearest
+        cornerPatch.minificationFilter = .nearest
+        layer.insertSublayer(cornerPatch, above: faceLayer)
 
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
@@ -109,6 +119,11 @@ final class KeyView: UIControl {
         // The number pad's empty corner is not a key at all.
         isAccessibilityElement = !(spec.disabled && spec.char == "")
         accessibilityTraits = .keyboardKey
+        iconPatch.isHidden = true
+        iconPatch.magnificationFilter = .nearest
+        iconPatch.minificationFilter = .nearest
+        iconPatch.zPosition = 10
+        layer.addSublayer(iconPatch)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -144,7 +159,8 @@ final class KeyView: UIControl {
         } else {
             // The system keyboard sits its capitals 1pt below where a centred
             // label puts them; lowercase already lands on Apple's row.
-            label.frame = spec.isChar && !spec.pad && KeyLegend.hasCase(spec.char)
+            label.frame = label.exactLetter != nil ? bounds
+                : spec.isChar && !spec.pad && KeyLegend.hasCase(spec.char)
                 ? bounds.offsetBy(dx: 0, dy: Glass.letterOffset(shifted: shifted))
                 : bounds.offsetBy(dx: 0, dy: spec.pad ? 0 : modeOffset ?? KeyLegend.symbolOffset[spec.char ?? ""] ?? 0)
         }
@@ -153,6 +169,8 @@ final class KeyView: UIControl {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         faceLayer.frame = bounds
+        applyExactCorners()
+        applyExactIcon()
         CATransaction.commit()
         if bounds.size != faceSize { applyFace(pressed: facePressed) }
         textureLayer.frame = bounds
@@ -234,9 +252,80 @@ final class KeyView: UIControl {
         return out
     }
 
+    /// On iOS 27 with the system look, at rest, the key's corners are
+    /// Apple's own pixels: an overlay of the exact colours iOS draws there
+    /// (AppleKeyCorner), the key square underneath. Core Animation's
+    /// continuous corner, and even an alpha mask of Apple's coverage, land
+    /// 1-7 levels off at the edge. Pressed, dark, themed or not white: the
+    /// usual rounded corner.
+    private func applyExactCorners() {
+        let scale = window?.screen.scale ?? UIScreen.main.scale
+        let w = Int((bounds.width * scale).rounded()), h = Int((bounds.height * scale).rounded())
+        var white = false
+        if let c = backgroundColor {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            white = c.getRed(&r, green: &g, blue: &b, alpha: &a) && r >= 0.999 && g >= 0.999 && b >= 0.999 && a >= 0.999
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard white, Glass.skin == nil, !Glass.isDark, Glass.iOS27Keys, scale == 3, !spec.pad,
+              let patch = AppleKeyCorner.patch(widthPx: w, heightPx: h) else {
+            cornerPatch.isHidden = true
+            layer.cornerRadius = Glass.radiusKey
+            return
+        }
+        cornerPatch.contents = patch
+        cornerPatch.contentsScale = scale
+        cornerPatch.frame = bounds
+        cornerPatch.isHidden = false
+        layer.cornerRadius = 0
+    }
+
+    /// Which of Apple's own function-key icons this key shows right now on
+    /// iOS 27 (AppleKeyIcon), or nil for the usual symbol.
+    private var appleIconName: String? {
+        switch spec.kind {
+        case .shift: return shiftState == .off ? "shift-off" : shiftState == .on ? "shift-on" : nil
+        case .delete where !spec.pad: return "delete"
+        case .mode(let m) where m == "123" && !spec.pad && !spec.sideKey: return "123"
+        case .emoji: return "emoji"
+        case .ret where returnFace.text == nil && !isPrimaryReturn && returnEnabled
+            && (returnFace.symbol == nil || returnFace.symbol == "return"): return "return"
+        default: return nil
+        }
+    }
+
+    /// At rest, light, unthemed, on iOS 27 at 3x: Apple's exact icon pixels
+    /// over the key (the symbol and label underneath hidden), so the key
+    /// matches the system keyboard pixel for pixel. Anything else: ours.
+    private func applyExactIcon() {
+        let scale = window?.screen.scale ?? UIScreen.main.scale
+        let w = Int((bounds.width * scale).rounded()), h = Int((bounds.height * scale).rounded())
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard !cornerPatch.isHidden, let name = appleIconName,
+              let image = AppleKeyIcon.image(name), image.width == w, image.height == h else {
+            if !iconPatch.isHidden {
+                iconPatch.isHidden = true
+                icon.isHidden = icon.image == nil
+                label.isHidden = label.text == nil
+            }
+            return
+        }
+        iconPatch.contents = image
+        iconPatch.contentsScale = scale
+        iconPatch.frame = bounds
+        iconPatch.isHidden = false
+        icon.isHidden = true
+        label.isHidden = true
+    }
+
     private func updateFace() {
         var text: String?
         var image: UIImage?
+        label.exactLetter = nil
         switch spec.kind {
         case .char(let c) where spec.pad:
             // Apple's pads, measured by ink: digits 22pt, "*", "#" and "+"
@@ -273,6 +362,11 @@ final class KeyView: UIControl {
             // ours shout.
             // A theme's face keeps these sizes (docs/THEMES.md §0.2).
             label.font = Glass.letterFont(shifted: shifted)
+            // iOS 27 on a 402pt phone: drawn at Apple's own pixel (KeyLetterLabel).
+            if Glass.compactLetters, let t = text?.first, t.isLetter,
+               KeyLetterFace.appleOriginX[t] != nil {
+                label.exactLetter = t
+            }
         case .space:
             // Watermark, not a label (Acti-style restraint).
             text = "glyf"
@@ -313,6 +407,7 @@ final class KeyView: UIControl {
         }
         label.text = text
         label.isHidden = text == nil
+        defer { applyExactIcon() }
         icon.image = image
         icon.isHidden = image == nil
         // Letters take the keys' ink; function keys a theme's function glyph
@@ -362,6 +457,8 @@ final class KeyView: UIControl {
 
     func setShiftState(_ state: ShiftState) {
         guard case .shift = spec.kind else { return }
+        shiftState = state
+        defer { applyExactIcon() }
         let name: String
         switch state {
         case .off: name = "shift"
@@ -381,7 +478,7 @@ final class KeyView: UIControl {
 
     func updateFill(pressed: Bool) {
         // A theme's face goes over whatever the branch below sets.
-        defer { applyFace(pressed: pressed) }
+        defer { applyFace(pressed: pressed); applyExactCorners(); applyExactIcon() }
         if spec.bare {
             // Apple's pad function keys have no cap; a press shows one.
             backgroundColor = pressed && !spec.disabled ? Glass.fillKey : .clear
@@ -947,5 +1044,141 @@ enum KeyGlyphs {
         }.withRenderingMode(.alwaysTemplate)
         cachedEmoji = image
         return image
+    }
+}
+
+
+/// A key's legend. On iOS 27 a letter is drawn the way Apple's keyboard
+/// draws it, to the pixel (2026-12-13, Arpit: "i need EXACT"): Apple's face
+/// (KeyLetterFace.apple), its glyph origin on Apple's own whole pixel for
+/// that letter and its baseline 84px under the key's first full pixel row,
+/// through Core Text with nothing centred or rounded by UIKit. Anything
+/// else is an ordinary label.
+final class KeyLetterLabel: UILabel {
+    var exactLetter: Character? { didSet { if exactLetter != oldValue { setNeedsDisplay() } } }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsDisplay()
+    }
+
+    override var frame: CGRect {
+        didSet { if exactLetter != nil, frame != oldValue { setNeedsDisplay() } }
+    }
+
+    override func drawText(in rect: CGRect) {
+        guard let ch = exactLetter, let dx = KeyLetterFace.appleOriginX[ch], let font,
+              // Keys snap to whole pixels: 33.33 or 33.67pt at 3x.
+              abs(bounds.width - KeyLetterFace.appleKeyWidth) < 0.25,
+              let ctx = UIGraphicsGetCurrentContext() else {
+            super.drawText(in: rect)
+            return
+        }
+        // Where the KEY (not this label, which may sit nudged inside it)
+        // starts on the screen's pixel grid, then the glyph's origin from
+        // there, brought back into this label's own space.
+        let scale = window?.screen.scale ?? traitCollection.displayScale
+        let key = superview ?? self
+        let keyOrigin = window.map { key.convert(CGPoint.zero, to: $0) } ?? key.frame.origin
+        let leftPx = (keyOrigin.x * scale).rounded(.toNearestOrAwayFromZero)
+        let topPx = (keyOrigin.y * scale).rounded(.toNearestOrAwayFromZero)
+        let glyph = CGPoint(x: (leftPx + CGFloat(dx)) / scale - keyOrigin.x,
+                            y: (topPx + CGFloat(KeyLetterFace.appleBaseline)) / scale - keyOrigin.y)
+        let local = convert(glyph, from: key)
+        let x = local.x, baseline = local.y
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(ch), attributes: [
+            .font: font, .foregroundColor: textColor ?? .black]))
+        ctx.saveGState()
+        ctx.textMatrix = .identity
+        ctx.translateBy(x: 0, y: bounds.height)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setAllowsFontSubpixelPositioning(true); ctx.setShouldSubpixelPositionFonts(true)
+        ctx.setAllowsFontSubpixelQuantization(false); ctx.setShouldSubpixelQuantizeFonts(false)
+        ctx.textPosition = CGPoint(x: x, y: bounds.height - baseline)
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
+}
+
+
+/// The corner of iOS 27's keys, pixel for pixel: the colour of each pixel
+/// of a key's top-left 28 x 28 at 3x in light mode, read from Apple's
+/// keyboard on the iOS 27.2 simulator (2026-12-13; all four corners of every
+/// letter key are identical once mirrored). 0xFFFFFFFF is the key's own
+/// white (left to the key underneath); the rest are opaque.
+enum AppleKeyCorner {
+    static let size = 28
+    static let rgb: [UInt32] = [
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE4E5EA, 0xEAEAEF, 0xEEEFF3, 0xF2F3F7, 0xF6F6FA, 0xF8F9FD, 0xFBFBFF, 0xFCFDFF, 0xFEFEFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE3E4E9, 0xEBECF1, 0xF4F5F9, 0xFCFDFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE4E5EA, 0xF1F2F6, 0xFEFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE3E4E9, 0xF0F1F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE7E8ED, 0xFBFCFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xEDEEF2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xF0F1F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xF0F1F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xEDEEF2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE7E8ED, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xE3E4E9, 0xFBFCFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE2E3E8, 0xF0F1F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xE4E5EA, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE2E3E8, 0xF1F2F6, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xE3E4E9, 0xFEFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xEBECF1, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xF4F5F9, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE2E3E8, 0xFCFDFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xE4E5EA, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xEAEAEF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xEEEFF3, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xF2F3F7, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xF6F6FA, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xF8F9FD, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xFBFBFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xFCFDFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xFEFEFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+        0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF
+    ]
+    private static var cache: [Int: CGImage] = [:]
+
+    /// A key-sized overlay: clear, with Apple's corner pixels in its corners.
+    static func patch(widthPx w: Int, heightPx h: Int) -> CGImage? {
+        guard w >= size * 2, h >= size * 2 else { return nil }
+        let key = w << 16 | h
+        if let m = cache[key] { return m }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for j in 0..<size { for i in 0..<size {
+            let v = rgb[j * size + i]
+            guard v != 0xFFFF_FFFF else { continue }
+            for (x, y) in [(i, j), (w - 1 - i, j), (i, h - 1 - j), (w - 1 - i, h - 1 - j)] {
+                let o = (y * w + x) * 4
+                px[o] = UInt8((v >> 16) & 0xFF); px[o + 1] = UInt8((v >> 8) & 0xFF); px[o + 2] = UInt8(v & 0xFF); px[o + 3] = 255
+            }
+        }}
+        guard let provider = CGDataProvider(data: Data(px) as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        cache[key] = image
+        return image
+    }
+}
+
+
+/// iOS 27's function-key icons as its keyboard draws them in light mode at
+/// rest, pixel for pixel: shift (off / on), delete, 123, the emoji face and
+/// return, cut from the iOS 27.2 simulator (2026-12-13) at their keys' exact
+/// pixel sizes on a 402pt phone (GlyfKeyboard/AppleKeys). Opaque where
+/// Apple's key is not plain white, clear elsewhere.
+enum AppleKeyIcon {
+    private static var cache: [String: CGImage] = [:]
+    static func image(_ name: String) -> CGImage? {
+        if let i = cache[name] { return i }
+        guard let url = Bundle(for: KeyLetterLabel.self).url(forResource: "applekey-\(name)", withExtension: "png"),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        cache[name] = img
+        return img
     }
 }

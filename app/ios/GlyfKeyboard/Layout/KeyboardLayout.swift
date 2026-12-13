@@ -346,7 +346,8 @@ enum KeyboardLayout {
                 // shift / delete / mode sit at 1.35 letters, which leaves the
                 // wider gap iOS draws beside them.
                 let w = spec.sideKey ? KeyMetrics.sideKeyWidth(keyWidth: unitWidth) : block
-                out.append(CGRect(x: spec.gapLeading ? x + block - w : x, y: y, width: w, height: keyH))
+                out.append(KeyMetrics.snapped(CGRect(x: spec.gapLeading ? x + block - w : x, y: y, width: w, height: keyH),
+                                              pad: pad))
                 x += units * pitch
             }
         }

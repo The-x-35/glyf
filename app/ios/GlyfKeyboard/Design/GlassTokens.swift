@@ -56,7 +56,11 @@ enum KeyMetrics {
     static func keysHeight(width: CGFloat) -> CGFloat { rowPitch(width: width) * 4 }
     /// shift, delete and the third-row mode key: a shade over 1.35 letters
     /// (measured 43.66 / 45.3 / 47.66 / 50.0 against 1.35x).
-    static func sideKeyWidth(keyWidth: CGFloat) -> CGFloat { keyWidth * 1.35 }
+    /// iOS 27 draws them 45.5pt wide at 402pt (136.5px: shift 20-156,
+    /// delete 1050-1187 at 3x), 1.3582 letters (2026-12-13 audit).
+    static func sideKeyWidth(keyWidth: CGFloat) -> CGFloat {
+        keyWidth * (rowsOnBottomEdge ? 45.5 / 33.5 : 1.35)
+    }
     /// Where the row gap goes. iOS 27's own keys sit lower than ours did
     /// (2026-12-13 audit, Messages: Apple's rows 9.3pt under ours), and iOS
     /// ends a third-party keyboard's view 3.8pt above Apple's bottom row, so
@@ -64,8 +68,24 @@ enum KeyMetrics {
     /// gap goes above the first row (Arpit: "keyboard shud match apples keys
     /// location and sizes exactly"). iOS 26 kept half above, half below.
     static var rowsOnBottomEdge: Bool {
+        if let o = modernGeometryOverride { return o }
         if #available(iOS 27, *) { return true }
         return false
+    }
+    /// Tests pin one system's geometry whatever the simulator runs.
+    static var modernGeometryOverride: Bool?
+
+    /// iOS 27 puts each key's edges on whole pixels, each edge rounded on
+    /// its own: at 402pt the q key (19.5 to 120 px) is 100 px wide and w
+    /// (138 to 238.5) 101, exactly as its keyboard draws them (2026-12-13
+    /// pixel audit). Older iOS and the pads keep the computed frames.
+    static var pixelScale: CGFloat = UIScreen.main.scale
+    static func snapped(_ r: CGRect, pad: Bool) -> CGRect {
+        guard rowsOnBottomEdge, !pad, pixelScale > 1 else { return r }
+        let s = pixelScale
+        func px(_ v: CGFloat) -> CGFloat { (v * s).rounded(.toNearestOrAwayFromZero) / s }
+        let x0 = px(r.minX), x1 = px(r.maxX), y0 = px(r.minY), y1 = px(r.maxY)
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 }
 
@@ -564,7 +584,7 @@ enum Glass {
     /// iOS 27.2's keys, fitted from their corner pixels on the simulator
     /// (2026-12-13 audit): ours at 9.5 fitted 9.17pt by the same method,
     /// Apple's 8.30, so 8.6 draws the same curve.
-    static let radiusKey: CGFloat = 8.6
+    static let radiusKey: CGFloat = 7.88
     static let radiusCard: CGFloat = 18
     static let radiusSheet: CGFloat = 28
     static let unit: CGFloat = 4
@@ -618,7 +638,7 @@ enum Glass {
     /// Pro's round letters ran 2 to 6 px wide. iOS 26 drew SF Pro at 22 and
     /// 24.5, so older systems and themes with their own face keep that.
     static func letterFont(shifted: Bool) -> UIFont {
-        if compactLetters, let f = KeyLetterFace.compact(ofSize: shifted ? 22.8 : 24.8) {
+        if compactLetters, let f = KeyLetterFace.apple(shifted: shifted) {
             return f
         }
         return keyFont(ofSize: shifted ? 22 : 24.5)
@@ -627,7 +647,7 @@ enum Glass {
     /// Whether the keys draw iOS 27's letter face (SF Compact).
     static var compactLetters: Bool {
         guard skin?.font == nil, #available(iOS 27, *) else { return false }
-        return KeyLetterFace.compact(ofSize: 24.8) != nil
+        return KeyLetterFace.apple(shifted: false) != nil
     }
 
     /// How far a letter sits from the key's middle, in points (down is
@@ -769,25 +789,47 @@ extension UIColor {
 /// /System/Library/Fonts (every app may read the system fonts); nil when the
 /// file isn't there, and the caller keeps the system font.
 enum KeyLetterFace {
-    private static let descriptor: CTFontDescriptor? = {
+    private static let descriptors: [CTFontDescriptor] = {
         // On a phone the system's fonts are at /System; the simulator's iOS
         // lives under IPHONE_SIMULATOR_ROOT on the Mac.
         let root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
         let url = URL(fileURLWithPath: root + "/System/Library/Fonts/Core/SFCompact.ttf")
-        guard let all = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              let base = all.first(where: { (CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String) == ".SFCompact-Regular" }) ?? all.first
-        else { return nil }
-        // Regular weight on the variable axis ('wght' 400): the file's
-        // instances default to its heaviest.
-        return CTFontDescriptorCreateCopyWithVariation(base, 0x77676874 as CFNumber, 400)
+        return CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] ?? []
     }()
-    private static var cache: [CGFloat: UIFont] = [:]
+    private static var cache: [String: UIFont] = [:]
 
-    static func compact(ofSize size: CGFloat) -> UIFont? {
-        if let f = cache[size] { return f }
-        guard let d = descriptor else { return nil }
-        let f = CTFontCreateWithFontDescriptor(d, size, nil) as UIFont
-        cache[size] = f
+    /// Apple's key letters on iOS 27, found by rendering every candidate on
+    /// the 27.2 simulator and matching its keyboard's pixels exactly (0 px
+    /// different, KeyLetterFitTests): lowercase is SF Compact LightG3 (the
+    /// font's own named instance: weight 350.524, grade 456.8161) at 25pt,
+    /// capitals SF Compact Regular (weight 457.8999) at 23pt.
+    static func apple(shifted: Bool) -> UIFont? {
+        let key = shifted ? "upper" : "lower"
+        if let f = cache[key] { return f }
+        guard let base = descriptors.first(where: { (CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String) == ".SFCompact-Regular" }) ?? descriptors.first
+        else { return nil }
+        var d = CTFontDescriptorCreateCopyWithVariation(base, 0x77676874 as CFNumber, shifted ? 457.8999 : 350.524)   // wght
+        d = CTFontDescriptorCreateCopyWithVariation(d, 0x47524144 as CFNumber, shifted ? 400 : 456.8161)          // GRAD
+        let f = CTFontCreateWithFontDescriptor(d, shifted ? 23 : 25, nil) as UIFont
+        cache[key] = f
         return f
     }
+
+    /// Where Apple puts each letter in its key on a 402pt-wide iPhone (all
+    /// the 6.1-inch Pros), in pixels at 3x from the key's first full pixel
+    /// column: the glyph origin, which iOS snaps to whole pixels. Measured by
+    /// the same exact fit; no centring rule reproduces all of them.
+    static let appleOriginX: [Character: Int] = [
+        "q": 30, "w": 24, "e": 31, "r": 38, "t": 39, "y": 33, "u": 30, "i": 42, "o": 30, "p": 29,
+        "a": 30, "s": 33, "d": 28, "f": 39, "g": 28, "h": 30, "j": 40, "k": 34, "l": 40,
+        "z": 34, "x": 31, "c": 32, "v": 32, "b": 30, "n": 28, "m": 20,
+        "Q": 28, "W": 22, "E": 32, "R": 30, "T": 33, "Y": 32, "U": 28, "I": 42, "O": 29, "P": 31,
+        "A": 28, "S": 32, "D": 27, "F": 34, "G": 27, "H": 28, "J": 32, "K": 31, "L": 32,
+        "Z": 32, "X": 30, "C": 30, "V": 28, "B": 31, "N": 26, "M": 24,
+    ]
+    /// The baseline, in pixels from the key's first full pixel row: both
+    /// cases.
+    static let appleBaseline = 84
+    /// The key width the table was measured at (402pt screen).
+    static let appleKeyWidth: CGFloat = 33.5
 }

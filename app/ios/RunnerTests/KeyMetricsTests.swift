@@ -6,6 +6,11 @@ import XCTest
 /// expect them. Each expectation is a screenshot measurement, not a guess:
 /// keys were found by colour, and centres/widths read in points.
 final class KeyMetricsTests: XCTestCase {
+    // These pin iOS 26's geometry (fractional frames, 1.35-letter side
+    // keys); iOS 27's is KeyMetricsModernTests.
+    override func setUp() { super.setUp(); KeyMetrics.modernGeometryOverride = false }
+    override func tearDown() { KeyMetrics.modernGeometryOverride = nil; super.tearDown() }
+
 
     /// width → (key width, shift width, row pitch, key height), Apple,
     /// portrait, iOS 26. The 402 and 440 rows are direct measurements; 390 and
