@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 
 /// Design tokens. The KEYBOARD follows the host like Apple's does: light by
 /// default, dark when the field/system asks (or the user forces either in
@@ -550,7 +551,10 @@ enum Glass {
 
     // MARK: Radii + spacing — measured against the system keyboard
 
-    static let radiusKey: CGFloat = 9.5
+    /// iOS 27.2's keys, fitted from their corner pixels on the simulator
+    /// (2026-12-13 audit): ours at 9.5 fitted 9.17pt by the same method,
+    /// Apple's 8.30, so 8.6 draws the same curve.
+    static let radiusKey: CGFloat = 8.6
     static let radiusCard: CGFloat = 18
     static let radiusSheet: CGFloat = 28
     static let unit: CGFloat = 4
@@ -595,6 +599,46 @@ enum Glass {
         if skin?.font != nil, let f = ThemeFonts.font(size: size) { return f }
         return .systemFont(ofSize: size, weight: weight)
     }
+
+    /// A letter key's face. iOS 27's own keyboard draws its letters in SF
+    /// Compact, not the system font: measured on the iOS 27.2 simulator
+    /// (2026-12-13, Arpit: "pixel by pixel audit"), its capitals are SF
+    /// Compact 22.5pt to the pixel (O 37, G 35, M 42 px wide at 3x, cap
+    /// height 46) and its lowercase SF Compact 24.5pt (o 33x40), where SF
+    /// Pro's round letters ran 2 to 6 px wide. iOS 26 drew SF Pro at 22 and
+    /// 24.5, so older systems and themes with their own face keep that.
+    static func letterFont(shifted: Bool) -> UIFont {
+        if compactLetters, let f = KeyLetterFace.compact(ofSize: shifted ? 22.8 : 24.8) {
+            return f
+        }
+        return keyFont(ofSize: shifted ? 22 : 24.5)
+    }
+
+    /// Whether the keys draw iOS 27's letter face (SF Compact).
+    static var compactLetters: Bool {
+        guard skin?.font == nil, #available(iOS 27, *) else { return false }
+        return KeyLetterFace.compact(ofSize: 24.8) != nil
+    }
+
+    /// How far a letter sits from the key's middle, in points (down is
+    /// plus). iOS 27's keys, measured on the 27.2 simulator against SF
+    /// Compact centred in the key: lowercase 2.33pt higher, capitals 1.2pt
+    /// higher. iOS 26 put SF Pro's capitals 1pt below centre.
+    static func letterOffset(shifted: Bool) -> CGFloat {
+        guard compactLetters else { return shifted ? 1 : 0 }
+        return shifted ? -1.37 : -2.33
+    }
+
+    /// iOS 27's function keys against ours, same audit: shift and delete
+    /// 2px (at 3x) larger and higher than Apple's, 123 and the emoji face
+    /// 1.5px lower.
+    static var iOS27Keys: Bool {
+        if #available(iOS 27, *) { return true }
+        return false
+    }
+    static var shiftDeleteSymbolSize: CGFloat { iOS27Keys ? 18.9 : 19.5 }
+    static var shiftDeleteOffset: CGFloat { iOS27Keys ? 0.67 : 0 }
+    static var modeEmojiOffset: CGFloat { iOS27Keys ? -0.5 : 0 }
 
     /// A symbol's weight on a key: today's, or the theme's glyph style
     /// (light, or semibold for bold). The point size never changes (§5.4).
@@ -706,5 +750,34 @@ extension UIColor {
         self.init(red: CGFloat((v >> 16) & 0xFF) / 255,
                   green: CGFloat((v >> 8) & 0xFF) / 255,
                   blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+}
+
+
+/// SF Compact from the system's own font file, the face iOS 27's keyboard
+/// keys use. UIKit offers no name for it, so it is read from
+/// /System/Library/Fonts (every app may read the system fonts); nil when the
+/// file isn't there, and the caller keeps the system font.
+enum KeyLetterFace {
+    private static let descriptor: CTFontDescriptor? = {
+        // On a phone the system's fonts are at /System; the simulator's iOS
+        // lives under IPHONE_SIMULATOR_ROOT on the Mac.
+        let root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
+        let url = URL(fileURLWithPath: root + "/System/Library/Fonts/Core/SFCompact.ttf")
+        guard let all = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let base = all.first(where: { (CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String) == ".SFCompact-Regular" }) ?? all.first
+        else { return nil }
+        // Regular weight on the variable axis ('wght' 400): the file's
+        // instances default to its heaviest.
+        return CTFontDescriptorCreateCopyWithVariation(base, 0x77676874 as CFNumber, 400)
+    }()
+    private static var cache: [CGFloat: UIFont] = [:]
+
+    static func compact(ofSize size: CGFloat) -> UIFont? {
+        if let f = cache[size] { return f }
+        guard let d = descriptor else { return nil }
+        let f = CTFontCreateWithFontDescriptor(d, size, nil) as UIFont
+        cache[size] = f
+        return f
     }
 }

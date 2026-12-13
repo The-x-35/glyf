@@ -86,7 +86,7 @@ final class KeyView: UIControl {
         // is regular: Apple's delete carries 1055 px of ink at 3x to a light
         // glyph's 876 (iOS 26.5 sim, 2026-11-04).
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
-            pointSize: 19.5, weight: Glass.glyphWeight(.regular))
+            pointSize: Glass.shiftDeleteSymbolSize, weight: Glass.glyphWeight(.regular))
         icon.tintColor = Glass.keyInk
         addSubview(icon)
 
@@ -113,6 +113,22 @@ final class KeyView: UIControl {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The bottom row's 123 / ABC label, nudged to Apple's row on iOS 27.
+    private var modeOffset: CGFloat? {
+        if case .mode = spec.kind, !spec.pad, !spec.sideKey { return Glass.modeEmojiOffset }
+        return nil
+    }
+
+    /// Shift, delete and the emoji face, nudged to Apple's on iOS 27.
+    private var iconOffset: CGFloat {
+        switch spec.kind {
+        case .shift: return Glass.shiftDeleteOffset
+        case .delete where !spec.pad: return Glass.shiftDeleteOffset
+        case .emoji: return Glass.modeEmojiOffset
+        default: return 0
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         if let base = padBaseline {
@@ -128,11 +144,11 @@ final class KeyView: UIControl {
         } else {
             // The system keyboard sits its capitals 1pt below where a centred
             // label puts them; lowercase already lands on Apple's row.
-            label.frame = spec.isChar && shifted && !spec.pad && KeyLegend.hasCase(spec.char)
-                ? bounds.offsetBy(dx: 0, dy: 1)
-                : bounds.offsetBy(dx: 0, dy: spec.pad ? 0 : KeyLegend.symbolOffset[spec.char ?? ""] ?? 0)
+            label.frame = spec.isChar && !spec.pad && KeyLegend.hasCase(spec.char)
+                ? bounds.offsetBy(dx: 0, dy: Glass.letterOffset(shifted: shifted))
+                : bounds.offsetBy(dx: 0, dy: spec.pad ? 0 : modeOffset ?? KeyLegend.symbolOffset[spec.char ?? ""] ?? 0)
         }
-        icon.frame = bounds
+        icon.frame = bounds.offsetBy(dx: 0, dy: iconOffset)
         layoutLegend()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -256,7 +272,7 @@ final class KeyView: UIControl {
             // smaller so both cases read as one size; one 25pt face made
             // ours shout.
             // A theme's face keeps these sizes (docs/THEMES.md §0.2).
-            label.font = Glass.keyFont(ofSize: shifted ? 22 : 24.5)
+            label.font = Glass.letterFont(shifted: shifted)
         case .space:
             // Watermark, not a label (Acti-style restraint).
             text = "glyf"
@@ -795,7 +811,9 @@ final class KeyView: UIControl {
         // A shortened bulb takes a smaller letter.
         let fullBulb = fullRise - 15 * s
         let fit = min(1, (neckTop - bulbTop) / fullBulb)
-        let font = Glass.keyFont(ofSize: keySize * 1.5 * max(0.82, fit))
+        // The key's own face, bigger (SF Compact on iOS 27, as Apple's).
+        let calloutSize = keySize * 1.5 * max(0.82, fit)
+        let font = label.font?.withSize(calloutSize) ?? Glass.keyFont(ofSize: calloutSize)
         let baseline = bulbTop + (fullRise - baselineRise) * fit
         let big = UILabel(frame: CGRect(x: bx0 - box.minX, y: baseline - font.ascender - box.minY,
                                         width: bx1 - bx0, height: font.lineHeight))
