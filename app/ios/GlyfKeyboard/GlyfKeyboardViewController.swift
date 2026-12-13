@@ -1956,12 +1956,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
             return false
         }
         // Smart answers, prices, pastes and AI suggestions are Plus (Arpit,
-        // 2026-12-13): free's strip is words. The app's tour still shows
-        // them, since that is what it teaches.
-        guard Entitlements.allows("stripChips") || tourStep != nil else {
-            toolbar.showSmart(nil)
-            return false
-        }
+        // 2026-12-13); free keeps the chips of its own tools: sums (the
+        // Calculator) and vault details. The app's tour still shows them all,
+        // since that is what it teaches.
+        let freeStrip = !Entitlements.allows("stripChips") && tourStep == nil
         let before = beforeContext ?? ""
         // The chip that was up: typed past it? (docs/STRIP-POLICY.md)
         if let doc = documentID { stripPolicy.enter(field: doc.uuidString) }
@@ -1975,7 +1973,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         }
         // A mail that just landed at the temp address comes first: its code
         // is what the field is waiting for.
-        if let mail = mailChip {
+        if !freeStrip, let mail = mailChip {
             if Date().timeIntervalSince(mail.at) < 300, tourStep == nil {
                 cancelSuggestion()
                 if present(mail.chip) { return true }
@@ -2007,6 +2005,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
                               indianGrouping: (SettingsStore.current.region ?? "IN") == "IN",
                               region: SettingsStore.current.region ?? Locale.current.region?.identifier,
                               linkContext: String(before.suffix(2048)))
+        if freeStrip {
+            if let c = chip, !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]) {
+                chip = nil
+            }
+            cancelSuggestion()
+            return present(chip)
+        }
         // Without the wallet on, nothing to send or buy; a price keeps its
         // token so Chart still opens CoinGecko's card (Buy and Sell there ask
         // for the wallet).
@@ -2867,8 +2872,9 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
     }
 
     func kbBindingsLive() -> Bool {
-        // Holding a key for its glyf is Plus (2026-12-13).
-        inlineTarget == nil && !isSecureField && Entitlements.allows("boundKeys")
+        // On free a held key still fires: runBinding opens a free tool or
+        // shows what Plus has (2026-12-13).
+        inlineTarget == nil && !isSecureField
     }
 
     func kbCursorGlideEnded() {
@@ -3198,6 +3204,10 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
 
     /// What a bound key does: held on the keys, or tapped in My glyfs.
     private func runBinding(_ glyfId: String, letter: String) {
+        // A key bound to a free tool (the Vault) works on every plan; one
+        // bound to a Plus tool shows the Plus card instead of doing nothing.
+        let tool = Entitlements.bindingTool(glyfId)
+        if !Entitlements.allows(tool) { setSurface(.locked(tool)); return }
         switch glyfId {
         case "surface:translate-hud":
             // §6.13 T toggles the persistent strip on/off. It lives over the
@@ -5138,12 +5148,13 @@ extension GlyfKeyboardViewController: UpiPaySurfaceDelegate {
 
     /// The person's UPI app with the payment on it; an app that won't take
     /// the link opens plain, the ID already copied.
-    func upiOpen(_ url: URL, fallback: URL?) {
-        HostAppOpener.open(url, from: self) { [weak self] strategy in
+    func upiOpen(_ urls: [URL], completion: @escaping (Bool) -> Void) {
+        guard let url = urls.first else { completion(false); return }
+        HostAppOpener.openReporting(url, from: self) { [weak self] opened in
             guard let self else { return }
-            if strategy == .none, let fallback {
-                HostAppOpener.open(fallback, from: self) { _ in }
-            }
+            if opened || urls.count == 1 { completion(opened); return }
+            // GPay's older tez:// when gpay:// opened nothing.
+            self.upiOpen(Array(urls.dropFirst()), completion: completion)
         }
     }
 }

@@ -44,6 +44,19 @@ object Entitlements {
     /** "Translate is in Plus". */
     fun paywallTitle(name: String): String = "$name is in Plus"
 
+    /** The tool a held key's glyf belongs to, for the plan check:
+     *  "surface:vault" is the Vault, "connector:calendar" the Calendar, a
+     *  skill (anything else) My glyfs. Entitlements.swift's bindingTool. */
+    fun bindingTool(glyfId: String): String = when {
+        glyfId == "surface:translate-hud" -> "translate"
+        glyfId == "surface:tones" -> "rewrite"
+        glyfId == "surface:notes" -> "vault"
+        glyfId == "connector:meet" || glyfId == "connector:mockcal" -> "calendar"
+        glyfId.startsWith("surface:") -> glyfId.removePrefix("surface:")
+        glyfId.startsWith("connector:") -> glyfId.removePrefix("connector:")
+        else -> "glyfs"
+    }
+
     /** The one line under it: what free keeps. */
     const val PAYWALL_LINE = "Free has typing, Calculator, Vault and 10 AI runs a week"
 

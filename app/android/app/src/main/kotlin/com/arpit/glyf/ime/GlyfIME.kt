@@ -583,10 +583,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  to paid features now"). */
     private fun allows(id: String): Boolean = Entitlements.allows(settings.optString("plan", "free"), id)
 
-    /** The keys held for a glyf (My glyfs), on a plan that has them; free
-     *  types the letter, as any key. */
+    /** The keys held for a glyf (My glyfs). On free a held key still fires:
+     *  runBinding opens a free tool or shows what Plus has (2026-12-13). */
     private fun liveBindings(b: JSONObject? = settings.optJSONObject("bindings")): Map<String, String> =
-        if (b == null || !allows("boundKeys")) emptyMap() else b.keys().asSequence().associateWith { b.optString(it) }
+        if (b == null) emptyMap() else b.keys().asSequence().associateWith { b.optString(it) }
 
     /** The bottom inset the window last reported; -1 until it has. */
     private var lastBottomInset = -1
@@ -2819,13 +2819,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
         val tail = before.takeLast(120)
         notePhrases(before)
-        // Free shows words only (2026-12-13): no smart or instant chips, no
-        // prices, no plans or bookings, no AI suggestions.
-        if (!allows("stripChips")) {
-            cancelSuggestion()
-            if (stripChipKind in smartKinds) hideStripChip()
-            return false
-        }
+        // Free keeps its own tools' chips (2026-12-13): sums (the
+        // Calculator) and vault details; no other smart chips, prices, plans,
+        // bookings or AI suggestions. The tour still shows what it teaches.
+        val freeStrip = !allows("stripChips") && tourStep() == null
         // Where the phone last was, for sunrise and sunset (the app shares it).
         if (settings.has("lastLat") && settings.has("lastLon"))
             SunAnswer.lastLocation = settings.optDouble("lastLat") to settings.optDouble("lastLon")
@@ -2835,6 +2832,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         var chip = Smart.chip(tail, vaultFields(), indianGrouping = region == "IN", rates = rates,
                               ownBooking = settings.optString("bookingLink"), ownWallet = ownWallet,
                               region = region, linkContext = before.takeLast(2048))
+        if (freeStrip) {
+            chip = chip.takeIf { it is Smart.Chip.Calc || it is Smart.Chip.Vault || it is Smart.Chip.Details }
+            if (chip == null) {
+                cancelSuggestion()
+                if (stripChipKind in smartKinds) hideStripChip()
+                return false
+            }
+        }
         // A cashtag's price is Plus's too.
         if (!allows("cashtags") && chip is Smart.Chip.Money &&
             ((chip as Smart.Chip.Money).buy != null || Smart.cashtag(tail) != null)) chip = null
@@ -5043,6 +5048,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     /** What a bound key does: held on the keys, or tapped in My glyfs. */
     private fun runBinding(char: String, glyfId: String) {
+        // A key bound to a free tool (the Vault) works on every plan; one
+        // bound to a Plus tool shows the Plus card instead of doing nothing.
+        val tool = Entitlements.bindingTool(glyfId)
+        if (!allows(tool)) { showPaywall(tool); return }
         when (glyfId) {
             "surface:vault" -> { showVaultPanel(); return }
             // The vault panel is where the notes are.

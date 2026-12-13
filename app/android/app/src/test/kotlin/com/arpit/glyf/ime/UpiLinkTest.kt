@@ -23,8 +23,8 @@ class UpiLinkTest {
     }
 
     @Test fun emptyFieldsLeftOut() {
-        assertEquals("upi://pay?pa=shop@upi&cu=INR", UpiLink.uri(" shop@upi ", "", "", " "))
-        assertEquals("upi://pay?pa=shop@upi&am=0.50&cu=INR", UpiLink.uri("shop@upi", amount = ".5"))
+        assertEquals("upi://pay?pa=shop@upi&pn=shop&cu=INR", UpiLink.uri(" shop@upi ", "", "", " "))
+        assertEquals("upi://pay?pa=shop@upi&pn=shop&am=0.50&cu=INR", UpiLink.uri("shop@upi", amount = ".5"))
     }
 
     @Test fun amounts() {
@@ -55,5 +55,14 @@ class UpiLinkTest {
         assertEquals("com.phonepe.app", UpiLink.packageOf("PhonePe"))
         assertEquals("net.one97.paytm", UpiLink.packageOf("Paytm"))
         assertNull(UpiLink.packageOf("Other app"))
+    }
+
+    /** NPCI's linking spec makes pn mandatory: with no name typed, the ID's
+     *  name part goes (UpiLinkTests.testPayeeNameIsAlwaysSent on iOS). */
+    @Test fun payeeNameIsAlwaysSent() {
+        assertEquals("mom", UpiLink.payeeName("", "mom@okaxis"))
+        assertEquals("9876543210", UpiLink.payeeName("  ", "9876543210@ybl"))
+        assertEquals("Mom", UpiLink.payeeName(" Mom ", "mom@okaxis"))
+        assertTrue(UpiLink.uri("mom@okaxis").contains("&pn=mom&"))
     }
 }

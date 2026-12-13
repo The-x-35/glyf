@@ -77,4 +77,17 @@ class EntitlementsTest {
         assertEquals("Crypto", Entitlements.name("crypto"))
         assertEquals("Free has typing, Calculator, Vault and 10 AI runs a week", Entitlements.PAYWALL_LINE)
     }
+
+    /** A held key on free: the Vault opens; Calendar, Translate or a skill
+     *  show the Plus card (13 Dec: "set keys not working"). */
+    @Test fun heldKeysGoToTheirTool() {
+        assertEquals("vault", Entitlements.bindingTool("surface:vault"))
+        assertEquals("vault", Entitlements.bindingTool("surface:notes"))
+        assertEquals("calendar", Entitlements.bindingTool("connector:calendar"))
+        assertEquals("calendar", Entitlements.bindingTool("connector:meet"))
+        assertEquals("translate", Entitlements.bindingTool("surface:translate-hud"))
+        assertEquals("glyfs", Entitlements.bindingTool("skill-123"))
+        assertTrue(Entitlements.allows("free", Entitlements.bindingTool("surface:vault")))
+        assertFalse(Entitlements.allows("free", Entitlements.bindingTool("connector:calendar")))
+    }
 }

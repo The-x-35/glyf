@@ -22,6 +22,26 @@ enum Entitlements {
         allows(plan: SettingsStore.current.plan, id)
     }
 
+    /// Strip chips the free plan keeps: its own tools' (sums are the
+    /// Calculator's, details the Vault's). Smart.Chip kinds as chipKind names
+    /// them, before any ":".
+    static let freeChipKinds: Set<String> = ["calc", "vault"]
+
+    /// The tool a held key's glyf belongs to, for the plan check:
+    /// "surface:vault" is the Vault, "connector:calendar" the Calendar, and a
+    /// skill (anything else) is My glyfs.
+    static func bindingTool(_ glyfId: String) -> String {
+        switch glyfId {
+        case "surface:translate-hud": return "translate"
+        case "surface:tones": return "rewrite"
+        case "surface:notes": return "vault"
+        case "connector:meet", "connector:mockcal": return "calendar"
+        case let id where id.hasPrefix("surface:"): return String(id.dropFirst("surface:".count))
+        case let id where id.hasPrefix("connector:"): return String(id.dropFirst("connector:".count))
+        default: return "glyfs"
+        }
+    }
+
     /// The name a locked tool goes by on the paywall card.
     static func title(_ id: String) -> String {
         switch id {

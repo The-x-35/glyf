@@ -33,4 +33,22 @@ final class EntitlementsTests: XCTestCase {
             XCTAssertTrue(Entitlements.allows(plan: "plus", id), id)
         }
     }
+
+    /// A held key on free: a key bound to the Vault opens it; the Calendar,
+    /// Translate or a skill show the Plus card (13 Dec: "set keys not working").
+    func testHeldKeysGoToTheirTool() {
+        XCTAssertEqual(Entitlements.bindingTool("surface:vault"), "vault")
+        XCTAssertEqual(Entitlements.bindingTool("connector:calendar"), "calendar")
+        XCTAssertEqual(Entitlements.bindingTool("connector:meet"), "calendar")
+        XCTAssertEqual(Entitlements.bindingTool("surface:translate-hud"), "translate")
+        XCTAssertEqual(Entitlements.bindingTool("skill-123"), "glyfs")
+        XCTAssertTrue(Entitlements.allows(plan: "free", Entitlements.bindingTool("surface:vault")))
+        XCTAssertFalse(Entitlements.allows(plan: "free", Entitlements.bindingTool("connector:calendar")))
+        XCTAssertTrue(Entitlements.allows(plan: "plus", Entitlements.bindingTool("connector:calendar")))
+    }
+
+    /// Free keeps its own tools' chips: sums (32-4 = 28) and vault details.
+    func testFreeStripKeepsSumsAndDetails() {
+        XCTAssertEqual(Entitlements.freeChipKinds, ["calc", "vault"])
+    }
 }

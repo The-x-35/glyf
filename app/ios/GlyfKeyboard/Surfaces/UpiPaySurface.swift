@@ -5,8 +5,9 @@ protocol UpiPaySurfaceDelegate: AnyObject {
     func upiLayoutChanged()
     /// Pay switched to crypto.
     func upiSwitchToCrypto()
-    /// Open the person's UPI app with the payment on it.
-    func upiOpen(_ url: URL, fallback: URL?)
+    /// Open the person's UPI app with the payment on it: the links in
+    /// order until one opens; false when none did (the app isn't there).
+    func upiOpen(_ urls: [URL], completion: @escaping (Bool) -> Void)
 }
 
 /// Pay → UPI (Arpit, 2026-12-13: "pay will have upi and crypto option").
@@ -40,6 +41,8 @@ final class UpiPaySurface: UIView {
     private let amountRow = UpiRow(icon: "indianrupeesign", title: "Amount")
     private let noteRow = UpiRow(icon: "text.bubble", title: "Note")
     private let pasteButton = UIButton(type: .system)
+    /// Says when the app picked isn't on the phone.
+    private let problemLabel = UILabel()
     private var savedButtons: [UIButton] = []
     private var appButtons: [UIButton] = []
     // Edit strip
@@ -103,6 +106,14 @@ final class UpiPaySurface: UIView {
             addSubview(b)
         }
 
+        problemLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        problemLabel.textColor = .systemRed
+        problemLabel.textAlignment = .right
+        problemLabel.adjustsFontSizeToFitWidth = true
+        problemLabel.minimumScaleFactor = 0.8
+        problemLabel.accessibilityIdentifier = "upi:problem"
+        addSubview(problemLabel)
+
         editor.onChange = { [weak self] text in self?.editorChanged(text) }
         addSubview(editor)
         doneButton.setTitle("Done", for: .normal)
@@ -165,12 +176,23 @@ final class UpiPaySurface: UIView {
 
     private func pay(_ app: UpiLink.App?) {
         guard UpiLink.isValidID(upiID) else { edit(.id); return }
+        problem = nil
         // The ID goes with the person: an app that refuses a pre-filled
         // payment to a personal ID still takes a paste (UpiLink).
         UIPasteboard.general.string = upiID
         ClipboardStore.ignoreNextChange()
-        guard let url = UpiLink.url(app, id: upiID, amount: amount, note: note) else { return }
-        delegate?.upiOpen(url, fallback: app.flatMap { URL(string: $0.iosPrefix.components(separatedBy: "://")[0] + "://") })
+        let urls = UpiLink.urls(app, id: upiID, amount: amount, note: note)
+        guard !urls.isEmpty else { return }
+        delegate?.upiOpen(urls) { [weak self] opened in
+            guard !opened else { return }
+            self?.problem = app.map { "\($0.title) isn't on this phone" } ?? "No UPI app on this phone"
+        }
+    }
+
+    /// The line over the app buttons when an app didn't open.
+    private(set) var problem: String? {
+        get { problemLabel.text }
+        set { problemLabel.text = newValue; problemLabel.isHidden = newValue == nil; setNeedsLayout() }
     }
 
     private func refresh() {
@@ -181,6 +203,7 @@ final class UpiPaySurface: UIView {
         for b in appButtons { b.alpha = ok ? 1 : 0.45 }
         let isEditing = editing != nil
         for v in [modeControl, idRow, amountRow, noteRow, pasteButton] as [UIView] { v.isHidden = isEditing }
+        problemLabel.isHidden = isEditing || problemLabel.text == nil
         savedButtons.forEach { $0.isHidden = isEditing }
         appButtons.forEach { $0.isHidden = isEditing }
         editor.isHidden = !isEditing
@@ -198,6 +221,7 @@ final class UpiPaySurface: UIView {
             return
         }
         modeControl.frame = CGRect(x: pad, y: 6, width: 170, height: 28)
+        problemLabel.frame = CGRect(x: modeControl.frame.maxX + 8, y: 6, width: w - modeControl.frame.maxX - 8 - pad, height: 28)
         var y: CGFloat = 40
         let rowH: CGFloat = 38
         idRow.frame = CGRect(x: pad, y: y, width: w - 2 * pad - 60, height: rowH)

@@ -80,4 +80,32 @@ enum HostAppOpener {
         log.info("GLYF_SPIKE_A exhausted — no strategy delivered")
         return .none
     }
+
+    /// Opens another app's link and says whether iOS really opened it.
+    /// `open` above reports the strategy that was tried, and its modern
+    /// path passes no completion, so an app that isn't installed looks
+    /// like success; Pay → UPI needs the truth to try GPay's older scheme
+    /// and to say when the app isn't on the phone.
+    static func openReporting(_ url: URL, from vc: UIInputViewController,
+                              completion: @escaping (Bool) -> Void) {
+        let modern = sel_registerName("openURL:options:completionHandler:")
+        var responder: UIResponder? = vc
+        while let r = responder {
+            if let app = r as? UIApplication, app.responds(to: modern) {
+                typealias OpenFn = @convention(c) (
+                    NSObject, Selector, NSURL, NSDictionary, @convention(block) (Bool) -> Void) -> Void
+                let fn = unsafeBitCast(app.method(for: modern), to: OpenFn.self)
+                let done: @convention(block) (Bool) -> Void = { ok in
+                    log.info("GLYF_SPIKE_A openReporting success=\(ok)")
+                    DispatchQueue.main.async { completion(ok) }
+                }
+                fn(app, modern, url as NSURL, [:] as NSDictionary, done)
+                return
+            }
+            responder = r.next
+        }
+        // No application in reach: fall back to the strategies above, which
+        // can only say a call was made.
+        open(url, from: vc) { completion($0 != .none) }
+    }
 }

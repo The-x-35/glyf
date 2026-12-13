@@ -41,11 +41,17 @@ object UpiLink {
         return String.format(Locale.US, "%.2f", v)
     }
 
+    /** The payee name: the one typed, else the ID's own name part
+     *  ("mom@okaxis" → "mom"). NPCI's linking spec makes pn mandatory and
+     *  apps refuse a link without it (UpiLink.swift's payeeName). */
+    fun payeeName(name: String, id: String): String =
+        name.trim().ifEmpty { id.trim().substringBefore('@') }
+
     /** upi://pay?pa=…&pn=…&am=…&cu=INR&tn=…, every value percent-encoded
-     *  (UTF-8, spaces as %20, the ID's @ kept), empty ones left out. */
+     *  (UTF-8, spaces as %20, the ID's @ kept); pn always, an empty amount
+     *  or note left out. */
     fun uri(id: String, name: String = "", amount: String = "", note: String = ""): String {
-        val parts = mutableListOf("pa" to id.trim())
-        name.trim().takeIf { it.isNotEmpty() }?.let { parts.add("pn" to it) }
+        val parts = mutableListOf("pa" to id.trim(), "pn" to payeeName(name, id))
         amount(amount)?.let { parts.add("am" to it) }
         parts.add("cu" to "INR")
         note.trim().takeIf { it.isNotEmpty() }?.let { parts.add("tn" to it) }

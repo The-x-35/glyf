@@ -21,12 +21,25 @@ enum UpiLink {
             }
         }
 
-        /// The iPhone's scheme and path for a payment in this app.
+        /// The iPhone's scheme and path for a payment in this app. Google's
+        /// own iOS guide uses gpay://upi/pay; PhonePe and Paytm take the UPI
+        /// path after their schemes (phonepe://, paytmmp://, as the payment
+        /// gateways list them).
         var iosPrefix: String {
             switch self {
             case .gpay: return "gpay://upi/pay"
             case .phonepe: return "phonepe://pay"
             case .paytm: return "paytmmp://pay"
+            }
+        }
+
+        /// Older schemes the same app still answers to, tried when the first
+        /// one opens nothing: Google Pay was Tez, and gateways still call it
+        /// tez://upi/pay.
+        var iosAlternates: [String] {
+            switch self {
+            case .gpay: return ["tez://upi/pay"]
+            case .phonepe, .paytm: return []
             }
         }
     }
@@ -46,10 +59,19 @@ enum UpiLink {
         return String(format: "%.2f", v)
     }
 
-    /// The query every app reads: pa, pn, am, cu, tn; empty ones left out.
+    /// The name the payee goes by when nobody typed one: NPCI's linking
+    /// spec makes pn mandatory, and apps refuse a link without it, so the
+    /// ID's own name part stands in ("mom@okaxis" → "mom").
+    static func payeeName(_ name: String?, id: String) -> String {
+        let typed = (name ?? "").trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { return typed }
+        return String(id.split(separator: "@").first ?? Substring(id))
+    }
+
+    /// The query every app reads: pa, pn (always, see payeeName), am, cu,
+    /// tn; an empty amount or note is left out.
     static func query(id: String, name: String?, amount: String?, note: String?) -> String {
-        var items: [(String, String)] = [("pa", id)]
-        if let name, !name.isEmpty { items.append(("pn", name)) }
+        var items: [(String, String)] = [("pa", id), ("pn", payeeName(name, id: id))]
         if let amount, let am = Self.amount(amount) { items.append(("am", am)) }
         items.append(("cu", "INR"))
         if let note, !note.isEmpty { items.append(("tn", note)) }
@@ -61,7 +83,15 @@ enum UpiLink {
 
     /// The link for one app on the iPhone, or the generic upi://pay.
     static func url(_ app: App?, id: String, name: String? = nil, amount: String? = nil, note: String? = nil) -> URL? {
+        urls(app, id: id, name: name, amount: amount, note: note).first
+    }
+
+    /// Every link to try for an app, in order: its scheme, then the older
+    /// ones it still answers to (GPay's tez://). The generic upi://pay for
+    /// "Other app".
+    static func urls(_ app: App?, id: String, name: String? = nil, amount: String? = nil, note: String? = nil) -> [URL] {
         let q = query(id: id, name: name, amount: amount, note: note)
-        return URL(string: (app?.iosPrefix ?? "upi://pay") + "?" + q)
+        let prefixes = app.map { [$0.iosPrefix] + $0.iosAlternates } ?? ["upi://pay"]
+        return prefixes.compactMap { URL(string: $0 + "?" + q) }
     }
 }
