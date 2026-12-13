@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bridge.dart';
+import '../core/crypto_app.dart';
 import '../core/glyf_api.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
 import '../core/themes.dart';
+import '../core/upi_apps.dart';
 import '../wallet/wallet_flow.dart';
 import 'theme_preview.dart';
 
@@ -76,6 +78,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
   void initState() {
     super.initState();
     _load();
+    CryptoApp.load();
     // The themes' textures for the tiles; they draw without grain until then.
     KbTextures.load().then((_) {
       if (mounted) setState(() {});
@@ -152,7 +155,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         children: [
           if (widget.walletFirst) ...[
             _label('Money'),
-            _card([_currencyRow(), _switch('Wallet', 'walletEnabled')]),
+            _moneyCard(),
             const SizedBox(height: 18),
           ],
           _label('Look'),
@@ -226,7 +229,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           // everyone"): Send, Buy and the Wallet screen appear with it.
           if (!widget.walletFirst) ...[
             _label('Money'),
-            _card([_currencyRow(), _switch('Wallet', 'walletEnabled')]),
+            _moneyCard(),
             const SizedBox(height: 18),
           ],
           _label('Clipboard & AI'),
@@ -384,6 +387,83 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     );
   }
 
+  /// Money: the currency, the wallet, the keyboard's Crypto app (moved here
+  /// from Home, Arpit 2026-12-13: "move crypto toggle to setting again"), and
+  /// in India the UPI app Pay opens. Labels and switches only.
+  Widget _moneyCard() => _card([
+        _currencyRow(),
+        _switch('Wallet', 'walletEnabled'),
+        _cryptoSwitch(),
+        if (_upiOptions case final apps? when apps.isNotEmpty) _upiRow(apps),
+      ]);
+
+  /// `cryptoApp`, through CryptoApp so onboarding's row shows the same value.
+  /// In line behind this page's other writes: two at once lose one.
+  Widget _cryptoSwitch() => ValueListenableBuilder<bool>(
+        valueListenable: CryptoApp.enabled,
+        builder: (context, on, _) => Padding(
+          key: const ValueKey('settings:crypto'),
+          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          child: Row(children: [
+            const Expanded(child: Text('Crypto tools', style: TextStyle(fontSize: 15))),
+            Semantics(
+              identifier: 'settings:crypto',
+              child: CupertinoSwitch(
+                value: on,
+                activeTrackColor: Glass.ink,
+                onChanged: (v) {
+                  CryptoApp.enabled.value = v;
+                  final write = _writes.then((_) => CryptoApp.set(v, from: 'settings'));
+                  _writes = write.catchError((_) {});
+                },
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  /// The UPI apps the default can be: the ones the app found on this phone
+  /// (UpiApps.refresh). Null outside India or before anything was found.
+  List<String>? get _upiOptions =>
+      UpiApps.inIndia(_settings) ? UpiApps.readFrom(_settings) : null;
+
+  static const _askEachTime = 'ask';
+
+  /// `upiApp`: an installed app's id, or no key for Ask each time.
+  Widget _upiRow(List<String> apps) {
+    final picked = UpiApps.pickedIn(_settings);
+    final options = <String, String>{
+      _askEachTime: 'Ask each time',
+      for (final id in apps) id: UpiApps.names[id]!,
+    };
+    final current = picked != null && options.containsKey(picked) ? picked : _askEachTime;
+    return InkWell(
+      key: const ValueKey('choice:${UpiApps.pickKey}'),
+      onTap: () async {
+        final choice = await _sheet('UPI app', options, current);
+        if (choice == null || choice == current) return;
+        if (choice == _askEachTime) {
+          setState(() => _settings = Map.of(_settings)..remove(UpiApps.pickKey));
+          final write = _writes.then(
+              (_) => GlyfBridge.updateSharedSettings((s) => s..remove(UpiApps.pickKey)));
+          _writes = write.catchError((_) {});
+          Telemetry.log('kb_setting_changed', {'setting': UpiApps.pickKey});
+          await write;
+        } else {
+          await _set(UpiApps.pickKey, choice);
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(children: [
+          const Expanded(child: Text('UPI app', style: TextStyle(fontSize: 15))),
+          Text(options[current]!, style: const TextStyle(fontSize: 14, color: Glass.inkSoft)),
+          const Icon(Icons.chevron_right, size: 18, color: Glass.inkSoft),
+        ]),
+      ),
+    );
+  }
+
   /// Type "$13" and the strip offers it in this currency. Token prices stay
   /// in dollars, which is how the market quotes them.
   Widget _currencyRow() => _choiceRow('Convert money to', 'moneyCurrency', _currencies);
@@ -410,7 +490,14 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
   Future<void> _pick(String title, String key, Map<String, String> options) async {
     final current = (_settings[key] as String?) ?? options.keys.first;
-    final picked = await showModalBottomSheet<String>(
+    final picked = await _sheet(title, options, current);
+    if (picked != null && picked != current) await _set(key, picked);
+  }
+
+  /// A sheet of [options] (id → label) with [current] ticked: the id picked,
+  /// or null when it was closed.
+  Future<String?> _sheet(String title, Map<String, String> options, String current) {
+    return showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
@@ -443,7 +530,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         ),
       ),
     );
-    if (picked != null && picked != current) await _set(key, picked);
   }
 
   Widget _segmented(String title, String key, List<String> options) {

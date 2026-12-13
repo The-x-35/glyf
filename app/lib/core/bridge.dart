@@ -117,6 +117,14 @@ abstract final class GlyfBridge {
   static Future<bool> openPhantom(String url) async =>
       await _call<bool>('openPhantom', {'url': url}) ?? false;
 
+  /// Which of [schemes] an installed app answers to (iOS canOpenURL; the
+  /// Runner's Info.plist must list each). Null when the phone couldn't say,
+  /// which is not the same as none.
+  static Future<List<String>?> openableSchemes(List<String> schemes) async =>
+      (await _call<List<Object?>>('openableSchemes', {'schemes': schemes}))
+          ?.whereType<String>()
+          .toList();
+
   /// The wallet link's secrets (Phantom's session, our encryption key): the
   /// Keychain on the iPhone, a Keystore-sealed file on Android. None of them
   /// can move money.

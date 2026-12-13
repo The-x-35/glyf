@@ -3180,6 +3180,22 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // Used or waved off (the ✕), a copy is done: only a new one comes back.
         val used = { imePrefs.edit().putLong("clipDone", stamp).apply() }
         val dismiss = { used(); hideStripChip() }
+        // A copied UPI ID or UPI link (a UPI QR scanned and copied), as a
+        // copied wallet address is (Arpit, 2026-12-13): Pay opens the UPI
+        // panel filled in from it, Paste beside it pastes the copy.
+        upiToPay(text, stamp)?.let { pay ->
+            stripSmartDetail = "pay"
+            showStripChip("paste", "UPI", UpiLink.chipText(pay), "Pay", extra = "Paste", onExtra = {
+                used()
+                currentInputConnection?.commitText(text, 1)
+                hideStripChip()
+            }, onClose = dismiss) {
+                used()
+                hideStripChip()
+                showPayTool(upi = true, prefill = pay)
+            }
+            return
+        }
         // A copied address is still pasted by a tap; Send (a wallet) or Buy
         // (a token) sits beside it. Nothing until the lookup says which.
         val address = Smart.payment(text)?.first?.takeIf { walletOn && it != settings.optString("walletAddress") }
@@ -3263,6 +3279,28 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             currentInputConnection?.commitText(text, 1)
             hideStripChip()
         }
+    }
+
+    /** The copy as a UPI payment the strip may offer, or null: in India,
+     *  on a plan with Pay, never in an email field (an address there is only
+     *  pasted), in a UPI app (where the ID is pasted) or for the ID the
+     *  keyboard copied itself on its way to one. */
+    private fun upiToPay(text: String, stamp: Long): UpiLink.Payment? {
+        val pay = UpiLink.parse(text) ?: return null
+        if (!allows("pay") ||
+            !UpiLink.available(settings.optString("region"), java.util.Locale.getDefault().country)) return null
+        if (stamp == imePrefs.getLong("upiOwnCopy", -1)) return null
+        val ei = currentInputEditorInfo
+        val variation = (ei?.inputType ?: 0) and InputType.TYPE_MASK_VARIATION
+        if (ei != null && ei.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+            (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)) return null
+        val host = ei?.packageName
+        if (host != null && runCatching {
+                packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("upi://pay")), 0)
+                    .any { it.activityInfo?.packageName == host }
+            }.getOrDefault(false)) return null
+        return pay
     }
 
     /** A long copy as a PDF made on the phone: into the field when it takes
@@ -6298,8 +6336,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** The Pay tool (2026-12-13): in India, UPI | Crypto with UPI first;
      *  elsewhere the crypto panel alone. Crypto needs the wallet on, and
      *  without it goes to Profile › Wallet in the app, as Buy and Sell do.
-     *  @param upi the side picked on the switch (null: UPI first). */
-    private fun showPayTool(upi: Boolean? = null) {
+     *  @param upi the side picked on the switch (null: UPI first).
+     *  @param prefill a copied UPI ID or link, filled into the UPI side. */
+    private fun showPayTool(upi: Boolean? = null, prefill: UpiLink.Payment? = null) {
         val india = UpiLink.available(settings.optString("region"), java.util.Locale.getDefault().country)
         val wantUpi = india && upi != false
         if (!wantUpi && !walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return }
@@ -6308,7 +6347,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
         keyboard.visibility = View.GONE
         lateinit var wrap: PaySwitchView
-        wrap = PaySwitchView(this, wantUpi) { pick -> showPayTool(pick) }
+        wrap = PaySwitchView(this, wantUpi) { pick -> showPayTool(pick, prefill) }
+        val (apps, icons) = if (wantUpi) upiApps() else emptyList<UpiLink.App>() to emptyMap()
         wrap.show(if (wantUpi) UpiPanelView(this, keyboard.palette(),
             // A field takes the keys: the switch steps aside and the panel
             // shrinks to that field over the letters (or the digits).
@@ -6322,6 +6362,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 keyboard.shifted = false
                 keyboard.rebuild()
             },
+            apps = apps,
+            iconOf = { icons[it.pkg] },
+            prefill = prefill,
             onPay = { app, id, link -> payWithUpi(app, id, link) })
             else payPanel(PayPanelView.Intent.Send(null, null, null)))
         root.addView(wrap, root.indexOfChild(keyboard),
@@ -6335,26 +6378,40 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  (no word about it: no copy toasts) and the app picked opens with the
      *  link, for whatever it still fills; a merchant ID pays from the link.
      *  An app that can't take the link opens as it is. */
-    private fun payWithUpi(app: String, id: String, link: String) {
+    private fun payWithUpi(app: UpiLink.App, id: String, link: String) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", id))
+        // Our own copy is pasted in the UPI app, never offered as a payment again.
+        cm.primaryClipDescription?.timestamp?.let { imePrefs.edit().putLong("upiOwnCopy", it).apply() }
         val uri = android.net.Uri.parse(link)
-        val pkg = UpiLink.packageOf(app)
         try {
-            if (pkg != null) {
-                val direct = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val open = if (direct.resolveActivity(packageManager) != null) direct
-                    else packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (open == null) { notice("$app isn't on this phone"); return }
-                startActivity(open)
-            } else {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Pay with")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            val direct = Intent(Intent.ACTION_VIEW, uri).setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val open = if (direct.resolveActivity(packageManager) != null) direct
+                else packageManager.getLaunchIntentForPackage(app.pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (open == null) { notice("${app.label} isn't on this phone"); return }
+            startActivity(open)
             dismissFeaturePanel()
         } catch (_: android.content.ActivityNotFoundException) {
-            notice("No UPI app on this phone")
+            notice("${app.label} isn't on this phone")
         }
+    }
+
+    /** The UPI apps on this phone (whatever opens upi://pay; the manifest's
+     *  <queries> lets the keyboard see them), as UpiLink.shownApps orders
+     *  them, the `upiApp` setting's first, each with its own logo. */
+    private fun upiApps(): Pair<List<UpiLink.App>, Map<String, android.graphics.drawable.Drawable?>> {
+        val pm = packageManager
+        val found = runCatching {
+            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("upi://pay")), 0)
+        }.getOrDefault(emptyList())
+            .filter { it.activityInfo?.packageName?.let { p -> p != packageName } == true }
+        val firstOf = found.groupBy { it.activityInfo.packageName }.mapValues { it.value.first() }
+        val installed = firstOf.map { (pkg, info) ->
+            UpiLink.App(pkg, runCatching { info.activityInfo.applicationInfo.loadLabel(pm).toString() }
+                .getOrNull()?.takeIf { it.isNotBlank() } ?: pkg)
+        }
+        val shown = UpiLink.shownApps(installed, settings.optString("upiApp"))
+        return shown to shown.associate { app -> app.pkg to runCatching { firstOf.getValue(app.pkg).loadIcon(pm) }.getOrNull() }
     }
 
     /** A paid tool or feature on the free plan, over the keys

@@ -35,6 +35,8 @@ final class UpiPaySurface: UIView {
     private var upiID = ""
     private var amount = ""
     private var note = ""
+    /// The payee's name from a copied link (pn); otherwise the ID's own.
+    private var payeeName: String?
 
     private let modeControl = UISegmentedControl(items: ["UPI", "Crypto"])
     private let idRow = UpiRow(icon: "at", title: "UPI ID")
@@ -44,16 +46,20 @@ final class UpiPaySurface: UIView {
     /// Says when the app picked isn't on the phone.
     private let problemLabel = UILabel()
     private var savedButtons: [UIButton] = []
-    private var appButtons: [UIButton] = []
+    private var appButtons: [UIControl] = []
+    /// No UPI app on the phone (the Glyf app looked and found none).
+    private let noAppLabel = UILabel()
     // Edit strip
     private let editor = InlineEditor(placeholder: "")
     private let doneButton = UIButton(type: .system)
 
-    init(prefillID: String? = nil, prefillAmount: String? = nil) {
+    init(prefill: UpiLink.Payment? = nil) {
         super.init(frame: .zero)
         backgroundColor = Glass.touchableGrid
-        upiID = prefillID ?? ""
-        amount = prefillAmount ?? ""
+        upiID = prefill?.id ?? ""
+        amount = prefill?.amount.map { $0.hasSuffix(".00") ? String($0.dropLast(3)) : $0 } ?? ""
+        note = prefill?.note ?? ""
+        payeeName = prefill?.name
 
         modeControl.selectedSegmentIndex = 0
         modeControl.accessibilityIdentifier = "upi:mode"
@@ -93,18 +99,24 @@ final class UpiPaySurface: UIView {
             if savedButtons.count == 2 { break }
         }
 
-        for app in [UpiLink.App.gpay, .phonepe, .paytm] as [UpiLink.App?] + [nil] {
-            let b = UIButton(type: .system)
-            b.setTitle(app?.title ?? "Other app", for: .normal)
-            b.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-            b.setTitleColor(.white, for: .normal)
-            b.backgroundColor = app == nil ? Glass.textSecondary : Glass.accentPrimary
-            b.layer.cornerRadius = 14
-            b.accessibilityIdentifier = "upi:app:\(app?.rawValue ?? "other")"
+        // Only the apps on this phone, with their own logos (Arpit,
+        // 2026-12-13: "use real logos ... showing all is bad"). Before the
+        // Glyf app has looked, one button for the phone's UPI app.
+        let s = SettingsStore.current
+        let shown: [UpiLink.App?] = UpiLink.shownApps(installed: s.upiApps, preferred: s.upiApp).map { $0 } ?? [nil]
+        for app in shown {
+            let b = UpiAppButton(app: app)
             b.addAction(UIAction { [weak self] _ in self?.pay(app) }, for: .touchUpInside)
             appButtons.append(b)
             addSubview(b)
         }
+        noAppLabel.text = "No UPI app on this phone"
+        noAppLabel.font = .systemFont(ofSize: 14, weight: .medium)
+        noAppLabel.textColor = Glass.textSecondary
+        noAppLabel.textAlignment = .center
+        noAppLabel.isHidden = !shown.isEmpty
+        noAppLabel.accessibilityIdentifier = "upi:noapp"
+        addSubview(noAppLabel)
 
         problemLabel.font = .systemFont(ofSize: 13, weight: .medium)
         problemLabel.textColor = .systemRed
@@ -153,7 +165,9 @@ final class UpiPaySurface: UIView {
 
     private func editorChanged(_ text: String) {
         switch editing {
-        case .id?: upiID = text.trimmingCharacters(in: .whitespaces)
+        case .id?:
+            upiID = text.trimmingCharacters(in: .whitespaces)
+            payeeName = nil
         case .amount?: amount = text
         case .note?: note = text
         case nil: break
@@ -168,6 +182,7 @@ final class UpiPaySurface: UIView {
             upiID = q["pa"] ?? upiID
             if let am = q["am"] { amount = am }
             if let tn = q["tn"] { note = tn }
+            payeeName = q["pn"]
         } else if UpiLink.isValidID(text) {
             upiID = text
         }
@@ -181,7 +196,7 @@ final class UpiPaySurface: UIView {
         // payment to a personal ID still takes a paste (UpiLink).
         UIPasteboard.general.string = upiID
         ClipboardStore.ignoreNextChange()
-        let urls = UpiLink.urls(app, id: upiID, amount: amount, note: note)
+        let urls = UpiLink.urls(app, id: upiID, name: payeeName, amount: amount, note: note)
         guard !urls.isEmpty else { return }
         delegate?.upiOpen(urls) { [weak self] opened in
             guard !opened else { return }
@@ -206,6 +221,7 @@ final class UpiPaySurface: UIView {
         problemLabel.isHidden = isEditing || problemLabel.text == nil
         savedButtons.forEach { $0.isHidden = isEditing }
         appButtons.forEach { $0.isHidden = isEditing }
+        noAppLabel.isHidden = isEditing || !appButtons.isEmpty
         editor.isHidden = !isEditing
         doneButton.isHidden = !isEditing
         setNeedsLayout()
@@ -239,10 +255,14 @@ final class UpiPaySurface: UIView {
         amountRow.frame = CGRect(x: pad, y: y, width: w - 2 * pad, height: rowH); y += rowH + 4
         noteRow.frame = CGRect(x: pad, y: y, width: w - 2 * pad, height: rowH); y += rowH + 8
         let gap: CGFloat = 8
-        let bw = (w - 2 * pad - gap * 3) / 4
+        let by = min(y, bounds.height - 46)
+        // Up to three apps share the row; one sits as a wide button.
+        let n = CGFloat(max(appButtons.count, 1))
+        let bw = (w - 2 * pad - gap * (n - 1)) / n
         for (i, b) in appButtons.enumerated() {
-            b.frame = CGRect(x: pad + CGFloat(i) * (bw + gap), y: min(y, bounds.height - 46), width: bw, height: 40)
+            b.frame = CGRect(x: pad + CGFloat(i) * (bw + gap), y: by, width: bw, height: 40)
         }
+        noAppLabel.frame = CGRect(x: pad, y: by, width: w - 2 * pad, height: 40)
     }
 }
 
@@ -283,5 +303,51 @@ private final class UpiRow: UIControl {
         iconView.frame = CGRect(x: 10, y: (h - 18) / 2, width: 18, height: 18)
         titleLabel.frame = CGRect(x: 36, y: 0, width: 80, height: h)
         valueLabel.frame = CGRect(x: 120, y: 0, width: bounds.width - 132, height: h)
+    }
+}
+
+/// One pay button: the app's own logo and name (its App Store icon, in
+/// GlyfKeyboard/UpiApps), or "UPI app" for the phone's default.
+private final class UpiAppButton: UIControl {
+    private let logo = UIImageView()
+    private let label = UILabel()
+
+    init(app: UpiLink.App?) {
+        super.init(frame: .zero)
+        backgroundColor = Glass.fillKey
+        layer.cornerRadius = 14
+        accessibilityIdentifier = "upi:app:\(app?.rawValue ?? "other")"
+        accessibilityLabel = app.map { "Pay with \($0.title)" } ?? "Pay with a UPI app"
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        if let app, let url = Bundle(for: UpiAppButton.self).url(forResource: "upi-\(app.rawValue)", withExtension: "png"),
+           let image = UIImage(contentsOfFile: url.path) {
+            logo.image = image
+        } else {
+            logo.image = UIImage(systemName: "indianrupeesign.circle.fill")
+            logo.tintColor = Glass.accentPrimary
+        }
+        logo.contentMode = .scaleAspectFit
+        logo.layer.cornerRadius = 6
+        logo.clipsToBounds = true
+        label.text = app?.title ?? "UPI app"
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.textColor = Glass.textPrimary
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.8
+        for v in [logo, label] { v.isUserInteractionEnabled = false; addSubview(v) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side: CGFloat = 24
+        let textW = min(label.intrinsicContentSize.width, bounds.width - side - 26)
+        let x0 = (bounds.width - side - 8 - textW) / 2
+        logo.frame = CGRect(x: x0, y: (bounds.height - side) / 2, width: side, height: side)
+        label.frame = CGRect(x: x0 + side + 8, y: 0, width: textW, height: bounds.height)
     }
 }

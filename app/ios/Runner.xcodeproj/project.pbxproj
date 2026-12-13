@@ -23,6 +23,7 @@
 		0E08430B71036E4ED4D917CB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED172FBD98BD64B321D6F03F /* Foundation.framework */; };
 		0E9D10F6D850284D2533AA58 /* KeyFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA1967D53B71016F7C029BB /* KeyFaces.swift */; };
 		0ED9FB30A8AAF113CA501397 /* VoiceLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD30BEB6E47B595C9ED5F4F /* VoiceLinkTests.swift */; };
+		0FDF9357B501E210616124CF /* upi-gpay.png in Resources */ = {isa = PBXBuildFile; fileRef = 187E1923B22282540170583F /* upi-gpay.png */; };
 		10A47D0DB91D155AB29D8695 /* theme-wood-letter.caf in Resources */ = {isa = PBXBuildFile; fileRef = AE3609485EA2AE112CC456E8 /* theme-wood-letter.caf */; };
 		1238E9A660274CB3F68E7DE8 /* Entitlements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4D5E1B8812C2E3A5ED05BE /* Entitlements.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
@@ -50,6 +51,7 @@
 		2B5E6338753681D58EACB5F9 /* LibreBaskerville-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 247D9B0B0E4EA952277BC51B /* LibreBaskerville-OFL.txt */; };
 		2D49FBC21045D6F174FAAFEC /* TextPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC93607C01A1E74FDA8AF01 /* TextPDF.swift */; };
 		2DA85BEBF7037E83FDB55F57 /* UpiLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D55B382310018B5BAFF9AB13 /* UpiLink.swift */; };
+		2E2D334CF1BA9839C01DF5B6 /* upi-paytm.png in Resources */ = {isa = PBXBuildFile; fileRef = 7C0390540D041C3AE000CBF5 /* upi-paytm.png */; };
 		2E7CCDB1284837FC86828271 /* frost.png in Resources */ = {isa = PBXBuildFile; fileRef = 8969AB13ED1293980BC4E714 /* frost.png */; };
 		301F473B5F209817B6C95E96 /* AccentPopup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 603D199225C0A5A5986ECBD5 /* AccentPopup.swift */; };
 		3030BB09C6837BD7E0B85F68 /* TempMailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5892699230017F64EAF27C9F /* TempMailView.swift */; };
@@ -309,6 +311,7 @@
 		F689285CE87D9D6BAEE86BF0 /* CalcEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1935D3AC89EFF438AD3805D5 /* CalcEngineTests.swift */; };
 		F697C4D3635DA73ACB9B61D7 /* SecretScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C1C3564E6011D2D3389969 /* SecretScanner.swift */; };
 		F7175286A6F8440707A27AF8 /* DictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F86BBFF0BD8D616E31EFFF2B /* DictationEngine.swift */; };
+		F7789F621211C41FB4B4439B /* upi-phonepe.png in Resources */ = {isa = PBXBuildFile; fileRef = 9FC7D1B57AE19A450F6FAB46 /* upi-phonepe.png */; };
 		F8DD9815DF048F962E77F85D /* MediaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E94BD8FF3D9C3658E2ED995 /* MediaClient.swift */; };
 		FA58A3F8D1798B5B06AF9F4D /* CalcEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC34CDCCB6D587877ACF58D5 /* CalcEngine.swift */; };
 		FA6A93D5D04A8E09F95C2C35 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D580A139E7DF9CB049153E03 /* KeyboardLayout.swift */; };
@@ -397,6 +400,7 @@
 		1643DC4D0EB92E3F6980EAB3 /* GlyfVoiceWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = GlyfVoiceWidget.entitlements; sourceTree = "<group>"; };
 		16A8D9B958FE3F0446402563 /* theme-typewriter-letter.caf */ = {isa = PBXFileReference; includeInIndex = 1; path = "theme-typewriter-letter.caf"; sourceTree = "<group>"; };
 		17C8AD6AC6741AC6A1D239BF /* PotSurface.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PotSurface.swift; sourceTree = "<group>"; };
+		187E1923B22282540170583F /* upi-gpay.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "upi-gpay.png"; sourceTree = "<group>"; };
 		1935D3AC89EFF438AD3805D5 /* CalcEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalcEngineTests.swift; sourceTree = "<group>"; };
 		1970AAC7DE67739D3B0851FE /* KeyboardTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardTheme.swift; sourceTree = "<group>"; };
 		19CBF30E2DEF6FF8DF3D934A /* knurl.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = knurl.png; sourceTree = "<group>"; };
@@ -497,6 +501,7 @@
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		7B45C4A1A9F02EC32C4EC037 /* EmojiBoard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmojiBoard.swift; sourceTree = "<group>"; };
 		7BC607A7ADAD356E043495BA /* TradeRecurring.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TradeRecurring.swift; sourceTree = "<group>"; };
+		7C0390540D041C3AE000CBF5 /* upi-paytm.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "upi-paytm.png"; sourceTree = "<group>"; };
 		7D507802D7DF4BAC500A479D /* StripPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StripPolicyTests.swift; sourceTree = "<group>"; };
 		7DA7727A8B67C7FC63CDA577 /* GlyfVoiceWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GlyfVoiceWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7F82F8DD1325651BAF6B7F9A /* WebAudioCapture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebAudioCapture.swift; sourceTree = "<group>"; };
@@ -534,6 +539,7 @@
 		9928F5A5D51CF92D163F9D5D /* MarketMath.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MarketMath.swift; sourceTree = "<group>"; };
 		9BD315DB439490B5969FE4E6 /* Spectral-OFL.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "Spectral-OFL.txt"; sourceTree = "<group>"; };
 		9F09C0ACA1F1B45C6AC46AA4 /* TourCoach.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TourCoach.swift; sourceTree = "<group>"; };
+		9FC7D1B57AE19A450F6FAB46 /* upi-phonepe.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "upi-phonepe.png"; sourceTree = "<group>"; };
 		9FC93607C01A1E74FDA8AF01 /* TextPDF.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TextPDF.swift; sourceTree = "<group>"; };
 		9FD1227677C1D20B7F9206B2 /* Prata-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; path = "Prata-Regular.ttf"; sourceTree = "<group>"; };
 		9FD7C3A22F17A9CEEDF8122E /* WalletSecrets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletSecrets.swift; sourceTree = "<group>"; };
@@ -873,6 +879,17 @@
 			path = Surfaces;
 			sourceTree = "<group>";
 		};
+		7300B60C64C7CC7A66F78BF4 /* UpiApps */ = {
+			isa = PBXGroup;
+			children = (
+				187E1923B22282540170583F /* upi-gpay.png */,
+				7C0390540D041C3AE000CBF5 /* upi-paytm.png */,
+				9FC7D1B57AE19A450F6FAB46 /* upi-phonepe.png */,
+			);
+			name = UpiApps;
+			path = UpiApps;
+			sourceTree = "<group>";
+		};
 		7ABB6B78F5D20D943A493022 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -1119,6 +1136,7 @@
 				0E932CB63B74F2C0247E5722 /* Fonts */,
 				8D4BF72AE4638FB9E2CD2D30 /* Sounds */,
 				5F1E331C32C07E9A41C93574 /* Textures */,
+				7300B60C64C7CC7A66F78BF4 /* UpiApps */,
 			);
 			name = GlyfKeyboard;
 			path = GlyfKeyboard;
@@ -1368,6 +1386,9 @@
 				EEBE9226B1E7DAB35543EC02 /* velvet.png in Resources */,
 				D87ED9F35D97D9A187768317 /* washi.png in Resources */,
 				A5140476644B5E4C8C2D7963 /* wood.png in Resources */,
+				0FDF9357B501E210616124CF /* upi-gpay.png in Resources */,
+				2E2D334CF1BA9839C01DF5B6 /* upi-paytm.png in Resources */,
+				F7789F621211C41FB4B4439B /* upi-phonepe.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

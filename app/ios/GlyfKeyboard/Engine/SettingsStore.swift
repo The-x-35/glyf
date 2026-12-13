@@ -178,6 +178,11 @@ struct GlyfSettings: Codable, Equatable {
     /// switch and onboarding set it; nil = shown. Off hides only the Crypto
     /// app: $ticker chips, charts and Buy/Sell stay.
     var cryptoApp: Bool? = nil
+    /// The UPI apps the Glyf app found on this phone (canOpenURL: "gpay",
+    /// "phonepe", "paytm"); nil until it has looked. Pay → UPI shows only
+    /// these, `upiApp` (the person's pick in Settings) first.
+    var upiApps: [String]? = nil
+    var upiApp: String? = nil
     /// The Calculator app's last layout ("simple" / "scientific") and angle
     /// unit for its trig keys.
     var calcMode: String? = nil

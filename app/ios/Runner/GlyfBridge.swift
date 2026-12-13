@@ -112,6 +112,14 @@ final class GlyfBridge {
             UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
                 result(opened)
             }
+        case "openableSchemes":
+            // Which of these schemes an installed app answers (the UPI apps,
+            // for the keyboard's Pay panel: the keyboard can't ask iOS). Only
+            // schemes listed in LSApplicationQueriesSchemes can say yes.
+            let schemes = (call.arguments as? [String: Any])?["schemes"] as? [String] ?? []
+            result(schemes.filter { s in
+                URL(string: "\(s)://").map { UIApplication.shared.canOpenURL($0) } ?? false
+            })
         case "walletSecretLoad":
             let name = (call.arguments as? [String: Any])?["name"] as? String ?? ""
             result(name.isEmpty ? nil : WalletSecrets.load(name))

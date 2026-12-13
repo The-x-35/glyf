@@ -105,6 +105,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var calculator: CalculatorSurface?
     /// Pay → UPI (India): who, how much, then the person's UPI app.
     private var upi: UpiPaySurface?
+    /// A copied UPI ID, link or QR the strip's Pay chip opens the form with.
+    private var pendingUpi: UpiLink.Payment?
     /// The paywall card a Plus tool shows on the free plan.
     private var locked: LockedSurface?
     private var pay: PaySurface?
@@ -1346,7 +1348,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
             calculator = c
             MemoryLogger.logSurface("calculator")
         case .upi:
-            let u = UpiPaySurface()
+            let u = UpiPaySurface(prefill: pendingUpi)
+            pendingUpi = nil
             u.delegate = self
             content.addSubview(u)
             prepareEntrance(u, animated: animated)
@@ -2026,6 +2029,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
             default: break
             }
         }
+        // A copied UPI ID or UPI QR link pays like a copied wallet address
+        // (Arpit, 2026-12-13: "copying qr or upi id shud also show pay
+        // strip"); a copied QR picture offers to read it. India, Plus.
+        if let c = upiChip(current: chip, paste: paste, tailEmpty: tail.isEmpty) { chip = c }
         // The person's own shorthand of the same name wins over ";date".
         if case .convert(let c)? = chip, Smart.builtInShortcuts.contains(c.source),
            Shorthand.expansion(for: c.source, in: vault) != nil {
@@ -2197,7 +2204,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
         case .vault, .details, .tempAddress: return .fill
         case .paste: return .paste
         case .pay, .buy, .trade: return .pay
-        case .action(_, _, let intent): return intent == "meet" ? .plan : .ai
+        case .action(_, _, let intent):
+            return intent == "meet" ? .plan : intent.hasPrefix("upi") ? .pay : .ai
         case .event, .booking: return .plan
         case .tempMail: return .mail
         }
@@ -3863,6 +3871,11 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             insertMeetLink()
             return
         }
+        if case .action(_, let query, let intent) = chip, intent == "upi" || intent == "upiqr" {
+            toolbar.showSmart(nil)
+            payCopiedUpi(query: query, fromQR: intent == "upiqr")
+            return
+        }
         if case .action(_, let query, let intent) = chip, intent.hasPrefix("open:") {
             // A recommended action: its tool, opened with the values in it.
             suggestedChip = nil
@@ -5156,5 +5169,50 @@ extension GlyfKeyboardViewController: UpiPaySurfaceDelegate {
             // GPay's older tez:// when gpay:// opened nothing.
             self.upiOpen(Array(urls.dropFirst()), completion: completion)
         }
+    }
+}
+
+// MARK: - Pay a copied UPI ID / QR
+
+extension GlyfKeyboardViewController {
+
+    /// The strip's Pay chip for a copied payment: a UPI ID or upi:// link in
+    /// the copy, or a freshly copied picture (a QR to read on tap; reading it
+    /// is what asks iOS for the paste). nil leaves the strip as it was.
+    func upiChip(current: Smart.Chip?, paste: String?, tailEmpty: Bool) -> Smart.Chip? {
+        guard UpiPaySurface.available, Entitlements.allows("pay"), hasFullAccess else { return nil }
+        if fieldHint(emptyField: tailEmpty).kind == "email" { return nil }
+        switch current {
+        case nil, .paste?: break
+        default: return nil
+        }
+        if let p = paste, let pay = UpiLink.parse(p) {
+            return .action(label: UpiLink.chipLabel(pay), query: p, intent: "upi")
+        }
+        if current == nil, tailEmpty, UIPasteboard.general.hasImages, !UIPasteboard.general.hasStrings,
+           ClipboardStore.pasteboardHasNewContent() {
+            return .action(label: "Pay from copied QR", query: "", intent: "upiqr")
+        }
+        return nil
+    }
+
+    /// The chip's tap: the UPI form, filled from the copy. A picture is read
+    /// here (Core Image, on the phone).
+    func payCopiedUpi(query: String, fromQR: Bool) {
+        var pay: UpiLink.Payment?
+        if fromQR {
+            if let image = UIPasteboard.general.image, let ci = image.ciImage ?? image.cgImage.map(CIImage.init(cgImage:)) {
+                pay = UpiLink.qrPayment(in: ci)
+            }
+            ClipboardStore.ignoreNextChange()
+            guard pay != nil else {
+                KeyboardToast.show(in: content, text: "No UPI QR in that picture")
+                return
+            }
+        } else {
+            pay = UpiLink.parse(query)
+        }
+        pendingUpi = pay
+        openTool("pay")
     }
 }

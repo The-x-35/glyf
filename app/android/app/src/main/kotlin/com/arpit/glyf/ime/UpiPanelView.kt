@@ -2,17 +2,21 @@ package com.arpit.glyf.ime
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
  * Pay with UPI over the keys (Arpit, 2026-12-13; India only): UPI ID and
- * amount, an optional name and note, and the app to pay in: GPay, PhonePe,
- * Paytm or another. A tap copies the UPI ID and opens that app with the
+ * amount, an optional name and note, and the app to pay in: the UPI apps
+ * on this phone, each with its own logo and name (UpiLink.shownApps, at
+ * most four), or "No UPI app on this phone" when there are none. A tap
+ * copies the UPI ID and opens that app with the
  * upi://pay link (UpiLink): person-to-person links are declined since
  * NPCI's OC 76A, so the copied ID is what the person pastes there. The
  * fields are InlineFields the keys type into, one at a time, the panel
@@ -24,8 +28,14 @@ class UpiPanelView(
     private val palette: GlyfKeyboardView.KeyPalette,
     /** A field takes the keys (true, and whether it wants digits) or gives them back. */
     private val onTyping: (Boolean, Boolean) -> Unit,
-    /** Pay in [app] ("GPay", …, or "Other app") to [id] with [link]. */
-    private val onPay: (app: String, id: String, link: String) -> Unit,
+    /** The UPI apps found on the phone, in the order shown (UpiLink.shownApps). */
+    private val apps: List<UpiLink.App>,
+    /** An app's own logo (PackageManager's), or null. */
+    private val iconOf: (UpiLink.App) -> Drawable?,
+    /** A copied UPI ID or link (UpiLink.parse), filled in from the start. */
+    prefill: UpiLink.Payment? = null,
+    /** Pay in [app] to [id] with [link]. */
+    private val onPay: (app: UpiLink.App, id: String, link: String) -> Unit,
 ) : FrameLayout(ctx), StripField {
 
     enum class Field(val placeholder: String) {
@@ -92,19 +102,43 @@ class UpiPanelView(
         }
         form.addView(problemText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18f))
             .apply { topMargin = dp(4f) })
-        val apps = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        for (app in UpiLink.APPS.map { it.first } + "Other app") {
-            apps.addView(TextView(context).apply {
-                text = app
-                Glass.style(this, 14f, Glass.SEMIBOLD, if (app == "Other app") palette.ink else Color.WHITE)
+        // The phone's UPI apps, logo over name, up to four in a row; none: one line.
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        if (apps.isEmpty()) {
+            row.addView(TextView(context).apply {
+                text = "No UPI app on this phone"
+                Glass.style(this, 14f, Glass.REGULAR, Glass.textSecondary)
                 gravity = Gravity.CENTER
                 maxLines = 1
-                background = Glass.card(context, fill = if (app == "Other app") Glass.fillField else Glass.accentPrimary, radius = 12f)
-                setTag(com.arpit.glyf.R.id.qa_id, "upi:app:$app")
-                setOnClickListener { pay(app) }
-            }, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { leftMargin = dp(3f); rightMargin = dp(3f) })
+                setTag(com.arpit.glyf.R.id.qa_id, "upi:noapp")
+            }, LinearLayout.LayoutParams(0, dp(50f), 1f))
         }
-        form.addView(apps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        for (app in apps) {
+            row.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = Glass.card(context, fill = Glass.fillField, radius = 12f)
+                contentDescription = app.label
+                setTag(com.arpit.glyf.R.id.qa_id, "upi:app:${app.pkg}")
+                setOnClickListener { pay(app) }
+                addView(ImageView(context).apply {
+                    setImageDrawable(iconOf(app))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+                addView(TextView(context).apply {
+                    text = app.label
+                    Glass.style(this, 11f, Glass.SEMIBOLD, palette.ink)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(4f), 0, dp(4f), 0)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(2f) })
+            }, LinearLayout.LayoutParams(0, dp(50f), 1f).apply { leftMargin = dp(3f); rightMargin = dp(3f) })
+        }
+        // Fewer than four: each keeps a quarter of the row, from the left.
+        if (apps.isNotEmpty() && apps.size < 4) row.weightSum = 4f
+        form.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = dp(2f) })
         addView(form, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -123,6 +157,12 @@ class UpiPanelView(
             setOnClickListener { endStrip() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
         addView(editRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        prefill?.let {
+            values[Field.ID] = it.id
+            values[Field.AMOUNT] = it.amount.removeSuffix(".00")
+            values[Field.NAME] = it.name
+            values[Field.NOTE] = it.note
+        }
         render()
     }
 
@@ -132,7 +172,7 @@ class UpiPanelView(
         render()
     }
 
-    private fun pay(app: String) {
+    private fun pay(app: UpiLink.App) {
         val id = values.getValue(Field.ID).trim()
         if (!UpiLink.isValidId(id)) {
             problem = if (id.isEmpty()) "Add a UPI ID" else "A UPI ID looks like name@bank"

@@ -8,10 +8,12 @@ import 'package:glyf/core/auth.dart';
 import 'package:glyf/core/crypto_app.dart';
 import 'package:glyf/home/home_tab.dart';
 import 'package:glyf/onboarding/onboarding_flow.dart';
+import 'package:glyf/profile/keyboard_screen.dart';
 
 /// The Crypto tools switch (Arpit, 2026-12-13): `cryptoApp` in the shared
-/// settings the keyboards read, on when missing, written by Home and by
-/// onboarding's Connect your tools step, and never the wallet's switch.
+/// settings the keyboards read, on when missing, written by Settings ›
+/// Money (moved off Home the same day) and by onboarding's Connect your
+/// tools step, and never the wallet's switch.
 void main() {
   const bridge = MethodChannel('so.glyf/bridge');
   late Map<String, dynamic> settings;
@@ -70,11 +72,17 @@ void main() {
     expect(CryptoApp.enabled.value, isFalse);
   });
 
-  testWidgets('Home shows Crypto tools on, and its switch writes cryptoApp', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HomeTab())));
+  testWidgets('Settings › Money holds Crypto tools, on, and its switch writes cryptoApp', (tester) async {
+    // Tall enough that the whole page is built: nothing scrolls out of it.
+    tester.view.physicalSize = const Size(1206, 26000);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: KeyboardScreen()));
     await settle(tester);
     expect(find.text('Crypto tools'), findsOneWidget);
-    final row = find.ancestor(of: find.text('Crypto tools'), matching: find.byKey(const ValueKey('home:crypto')));
+    final row = find.byKey(const ValueKey('settings:crypto'));
+    // In the Money card, beside the wallet's own switch.
+    expect(find.text('Wallet'), findsOneWidget);
     final toggle = find.descendant(of: row, matching: find.byType(CupertinoSwitch));
     expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
 
@@ -85,6 +93,14 @@ void main() {
     // The wallet keeps its own switch.
     expect(settings['walletEnabled'], isTrue);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Home no longer shows the Crypto tools switch', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HomeTab())));
+    await settle(tester);
+    expect(find.text('Crypto tools'), findsNothing);
+    expect(find.byType(CupertinoSwitch), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

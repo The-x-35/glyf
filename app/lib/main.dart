@@ -8,6 +8,7 @@ import 'core/funnel.dart';
 import 'core/glyf_api.dart';
 import 'core/telemetry.dart';
 import 'core/theme.dart';
+import 'core/upi_apps.dart';
 import 'dictation/recording_sheet.dart';
 import 'launch/launch_overlay.dart';
 import 'onboarding/demo_chat.dart';
@@ -122,7 +123,10 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       s.remove('tourHintAt');
       s.remove('tourStep');
       return s;
-    });
+    })
+        // Then which UPI apps are on the phone, for the keyboard's Pay panel
+        // (after: two writes of the file at once lose one).
+        .then((_) => UpiApps.refresh());
     // The keyboard may have parked an intent before we ever launched
     // (Spike A fallback path) — pick it up.
     _checkPendingDictation();
@@ -141,6 +145,8 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       HotRelay.wake();
       Funnel.report();
       _checkPendingDictation();
+      // A UPI app installed or removed while Glyf was away.
+      UpiApps.refresh();
       if (_onboarded) {
         Billing.sync();
         CryptoPay.resume();

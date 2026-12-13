@@ -1,4 +1,5 @@
 import XCTest
+import CoreImage
 
 /// Pay → UPI (Arpit, 2026-12-13): the links the keyboard hands to GPay,
 /// PhonePe, Paytm or any UPI app. UpiLinkTest.kt pins Android's twin.
@@ -48,5 +49,48 @@ final class UpiLinkTests: XCTestCase {
                        ["gpay://upi/pay?pa=a@ybl&pn=a&cu=INR", "tez://upi/pay?pa=a@ybl&pn=a&cu=INR"])
         XCTAssertEqual(UpiLink.urls(.phonepe, id: "a@ybl").count, 1)
         XCTAssertEqual(UpiLink.urls(nil, id: "a@ybl").map { $0.absoluteString }, ["upi://pay?pa=a@ybl&pn=a&cu=INR"])
+    }
+
+    /// A copied UPI ID or QR link is a payment (13 Dec: "copying qr or upi
+    /// id shud also show pay strip"); an email or a sentence is not.
+    func testCopiedPayments() {
+        XCTAssertEqual(UpiLink.parse(" mom@okaxis\n"), UpiLink.Payment(id: "mom@okaxis"))
+        XCTAssertEqual(UpiLink.parse("upi://pay?pa=shop@ybl&pn=Chai%20Point&am=250&cu=INR&tn=2+chai"),
+                       UpiLink.Payment(id: "shop@ybl", name: "Chai Point", amount: "250.00", note: "2 chai"))
+        XCTAssertEqual(UpiLink.parse("UPI://PAY?PA=a@ybl&AM=10&CU=USD")?.amount, nil, "another currency's amount is dropped")
+        XCTAssertNil(UpiLink.parse("arpit@gmail.com"))
+        XCTAssertNil(UpiLink.parse("mail mom@okaxis"))
+        XCTAssertNil(UpiLink.parse("upi://pay?pn=NoID"))
+        XCTAssertNil(UpiLink.parse("upi://mandate?pa=a@ybl"))
+    }
+
+    func testChipSaysWhoAndHowMuch() {
+        XCTAssertEqual(UpiLink.chipLabel(.init(id: "mom@okaxis")), "Pay mom@okaxis")
+        XCTAssertEqual(UpiLink.chipLabel(.init(id: "a@ybl", amount: "125000.00")), "Pay a@ybl · ₹1,25,000")
+        XCTAssertEqual(UpiLink.chipLabel(.init(id: "a@ybl", amount: "49.50")), "Pay a@ybl · ₹49.50")
+    }
+
+    /// Only the apps the Glyf app found, the person's pick first
+    /// (13 Dec: "showing all is bad").
+    func testOnlyInstalledAppsShow() {
+        XCTAssertNil(UpiLink.shownApps(installed: nil, preferred: nil), "not looked yet")
+        XCTAssertEqual(UpiLink.shownApps(installed: [], preferred: "gpay"), [])
+        XCTAssertEqual(UpiLink.shownApps(installed: ["paytm", "gpay"], preferred: nil), [.gpay, .paytm])
+        XCTAssertEqual(UpiLink.shownApps(installed: ["paytm", "gpay", "phonepe"], preferred: "paytm"), [.paytm, .gpay, .phonepe])
+        XCTAssertEqual(UpiLink.shownApps(installed: ["gpay"], preferred: "phonepe"), [.gpay], "a pick that isn't installed is ignored")
+    }
+
+    /// A QR picture holding a upi:// link reads as that payment.
+    func testQRPictureIsRead() throws {
+        let link = "upi://pay?pa=shop@ybl&pn=Shop&am=99&cu=INR"
+        let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
+        filter.setValue(Data(link.utf8), forKey: "inputMessage")
+        let qr = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        // A white margin, as a screenshot of a QR has.
+        let framed = qr.composited(over: CIImage(color: .white).cropped(to: qr.extent.insetBy(dx: -40, dy: -40)))
+        let ctx = CIContext()
+        let cg = try XCTUnwrap(ctx.createCGImage(framed, from: framed.extent))
+        XCTAssertEqual(UpiLink.qrPayment(in: CIImage(cgImage: cg))?.id, "shop@ybl")
+        XCTAssertEqual(UpiLink.qrPayment(in: CIImage(cgImage: cg))?.amount, "99.00")
     }
 }
