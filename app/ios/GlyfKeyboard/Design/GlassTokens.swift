@@ -571,28 +571,17 @@ enum Glass {
 
     // MARK: Accent + status
 
-    /// Glyf purple, the brand colour when the person picked none.
+    /// Glyf purple. Every accent and every once-blue control on the keyboard
+    /// is this, always (Arpit, 2026-12-14: "we need to keep our branding all
+    /// time", "we wont change brand colours"; no picker).
     static let glyfPurple = UIColor(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFF / 255, alpha: 1)
-    /// The brand colour picked in the app (`brandColor`, "#RRGGBB"); nil =
-    /// Glyf purple. Every accent and every blue on the keyboard is this
-    /// (Arpit, 2026-12-13: "instead of blue etc use our purple branding
-    /// colour, we can change branding colour in settings").
-    static var brand: UIColor?
-    static var accentPrimary: UIColor { brand ?? glyfPurple }
-    /// The brand from a settings value: "#RRGGBB" or "RRGGBB"; anything
-    /// else is Glyf purple.
-    static func brandColor(_ hex: String?) -> UIColor? {
-        guard var h = hex?.trimmingCharacters(in: .whitespaces) else { return nil }
-        if h.hasPrefix("#") { h.removeFirst() }
-        return UIColor(hex: h)
-    }
+    static var accentPrimary: UIColor { glyfPurple }
     /// Purple words and marks on a strip chip ("Insert", sparkles, the
     /// clipboard mark): lighter than the accent, which read as unreadable
     /// there (Arpit, 2026-09-30). Semibold, each is over 3:1 on its chip:
     /// 3.7 on white, 5.6 on the dark key colour.
     static var chipAccent: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.chipAccent) }
-        if let b = brand { return chromeDark ? b.blend(.white, 0.55) : b.blend(.white, 0.08) }
         return chromeDark ? UIColor(red: 0xC3 / 255, green: 0xB4 / 255, blue: 0xFF / 255, alpha: 1)
                           : UIColor(red: 0x8A / 255, green: 0x6C / 255, blue: 0xFF / 255, alpha: 1)
     }
@@ -610,7 +599,7 @@ enum Glass {
         guard skin != nil else { return textSecondary }
         return chipFaceDark ? UIColor(white: 0.63, alpha: 1) : UIColor(white: 0.42, alpha: 1)
     }
-    /// What was iMessage blue on the pay and trade panels: the brand now.
+    /// What was iMessage blue on the pay and trade panels: Glyf purple now.
     static var imBlue: UIColor { accentPrimary }
     static let accentSuccess = UIColor(red: 0x32 / 255, green: 0xD5 / 255, blue: 0x83 / 255, alpha: 1)
     static let accentWarning = UIColor(red: 0xB7 / 255, green: 0x79 / 255, blue: 0x09 / 255, alpha: 1)

@@ -66,7 +66,6 @@ final class KeyBalloonTests: XCTestCase {
     }
 
     func testBubbleInkIsTheBrand() {
-        Glass.brand = nil
         Glass.isDark = false
         XCTAssertEqual(Glass.popupBrandInk, Glass.accentPrimary)
         Glass.isDark = true

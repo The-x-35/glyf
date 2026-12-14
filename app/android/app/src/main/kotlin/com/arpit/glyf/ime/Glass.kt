@@ -54,9 +54,8 @@ object Glass {
 
     // MARK: accent and status
 
-    /** The brand colour (the `brandColor` setting, Glyf purple #7C5CFF
-     *  when unset), set with the settings whenever the keyboard comes up:
-     *  every accent and every button that was blue reads it. */
+    /** Glyf purple #7C5CFF, always (no setting): every accent and every
+     *  button that was blue reads it. */
     var accentPrimary = BrandColor.DEFAULT
     /** The brand as words on a strip chip, lighter than the accent. */
     val chipAccent get() = skinChipAccent ?: BrandColor.chipWords(accentPrimary, dark)

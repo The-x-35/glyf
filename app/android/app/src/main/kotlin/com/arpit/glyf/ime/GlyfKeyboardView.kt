@@ -106,8 +106,8 @@ class GlyfKeyboardView(
     /** Email, web address and search fields' own keys beside space (@ and
      *  ".", or ".", "/" and ".com"); off, they get the plain row. */
     var contextKeys = true
-    /** The brand colour (the `brandColor` setting, BrandColor): the primary
-     *  return, bound-key dots, the hold ring, the press balloon's tint. */
+    /** Glyf purple (BrandColor.DEFAULT, always): the primary return,
+     *  bound-key dots, the hold ring, the press balloon's tint. */
     var brand = BrandColor.DEFAULT
         set(value) { field = value; invalidate() }
     var isDark = false

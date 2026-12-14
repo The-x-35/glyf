@@ -17,6 +17,14 @@ enum ShareGlyf {
         return " " + message
     }
 
+    /// The strip's offer, tapped right after "glyf": the link alone, so the
+    /// sentence reads "try glyf https://www.tryglyf.com", never "glyf Try
+    /// Glyf, …" (the menu's tile types the whole message).
+    static func chipText(before: String) -> String {
+        guard let last = before.last, !last.isWhitespace else { return link }
+        return " " + link
+    }
+
     /// Whether the strip should offer sharing: the word just finished
     /// (followed by a space or punctuation) is "glyf", any case. A link
     /// already typed in the field means it's been shared.

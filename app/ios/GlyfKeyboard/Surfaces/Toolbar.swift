@@ -377,6 +377,14 @@ final class GlyfToolbar: UIView {
     /// the brand keycap turns to the icon's twin for the sheet).
     func applyPalette() {
         divider.backgroundColor = Glass.strokeHairline
+        // The brand colour (Settings › Brand colour) can change while the
+        // strip is up: everything it set once at build takes it again.
+        keycapDot.fillColor = Glass.accentPrimary.cgColor
+        dropMarker.backgroundColor = Glass.accentPrimary
+        smartKey.textColor = Glass.accentPrimary
+        smartLead.tintColor = Glass.accentPrimary
+        smartExtra.setTitleColor(Glass.accentPrimary, for: .normal)
+        smartExtra.backgroundColor = Glass.accentPrimary.withAlphaComponent(0.14)
         panelIcon.tintColor = Glass.textPrimary
         panelLabel.textColor = Glass.textPrimary
         panelBack.tintColor = Glass.textPrimary

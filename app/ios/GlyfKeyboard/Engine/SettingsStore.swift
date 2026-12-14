@@ -183,9 +183,6 @@ struct GlyfSettings: Codable, Equatable {
     /// these, `upiApp` (the person's pick in Settings) first.
     var upiApps: [String]? = nil
     var upiApp: String? = nil
-    /// The brand colour picked in the app, "#RRGGBB"; nil = Glyf purple.
-    /// Every accent and every once-blue control on the keyboard uses it.
-    var brandColor: String? = nil
     /// The @ and .com keys beside space in email and web fields; nil = off
     /// on iPhone (Apple's own board has them; Arpit wants them optional).
     var contextKeys: Bool? = nil

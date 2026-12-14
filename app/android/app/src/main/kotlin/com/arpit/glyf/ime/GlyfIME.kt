@@ -2160,12 +2160,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         applyTourHint()
     }
 
-    /** The brand colour (the `brandColor` setting, BrandColor) into every
-     *  accent: the keys' and, through Glass, the strip's and the panels'.
-     *  Arpit, 2026-12-13: "instead of blue etc use our purple branding
-     *  colour, we can change branding colour in settings". */
+    /** Glyf purple into every accent: the keys' and, through Glass, the
+     *  strip's and the panels' (blue replaced, 2026-12-13). Always purple:
+     *  Arpit, 2026-12-14, "we need to keep our branding all time", "we wont
+     *  change brand colours"; no setting is read. */
     private fun applyBrand() {
-        val brand = BrandColor.parse(settings.optString("brandColor", ""))
+        val brand = BrandColor.DEFAULT
         Glass.accentPrimary = brand
         keyboard.brand = brand
     }

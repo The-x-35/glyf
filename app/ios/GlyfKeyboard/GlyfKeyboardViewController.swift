@@ -457,10 +457,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // in auto the host's sheet is right and nothing is painted.
         forcedSheet = (pref != "auto" && dark != hostDark) ? Glass.sheetPaint(dark: dark) : nil
         backdrop?.backgroundColor = forcedSheet ?? .clear
-        let brand = Glass.brandColor(SettingsStore.current.brandColor)
-        let brandChanged = Glass.brand?.cgColor != brand?.cgColor
-        Glass.brand = brand
-        if brandChanged || Glass.isDark != dark || Glass.keyTheme != theme
+        if Glass.isDark != dark || Glass.keyTheme != theme
             || Glass.themeBg != bg || Glass.keyBorders != borders
             || Glass.themeDim != dim || Glass.skin?.id != skin?.id {
             Glass.isDark = dark
@@ -3934,7 +3931,7 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         }
         if case .action(_, _, "shareglyf") = chip {
             toolbar.showSmart(nil)
-            textDocumentProxy.insertText(ShareGlyf.text(before: beforeContext ?? ""))
+            textDocumentProxy.insertText(ShareGlyf.chipText(before: beforeContext ?? ""))
             return
         }
         if case .action(_, let query, let intent) = chip, intent == "upi" || intent == "upiqr" {

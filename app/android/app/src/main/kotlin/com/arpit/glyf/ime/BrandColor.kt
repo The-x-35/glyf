@@ -1,12 +1,11 @@
 package com.arpit.glyf.ime
 
 /**
- * The brand colour (Arpit, 2026-12-13: "instead of blue etc use our purple
- * branding colour, we can change branding colour in settings"): the shared
- * setting `brandColor` ("#RRGGBB"), Glyf purple when it is missing or not a
- * colour. Every accent the keyboard draws (the primary return, bound-key
- * dots, the hold ring, highlights, chips' words, blue buttons) reads it
- * through Glass.accentPrimary. Pure ARGB maths, so BrandColorTest pins it.
+ * Glyf purple (Arpit, 2026-12-13: "instead of blue etc use our purple
+ * branding colour"; 2026-12-14: "we wont change brand colours"): every
+ * accent the keyboard draws (the primary return, bound-key dots, the hold
+ * ring, highlights, chips' words, once-blue buttons) is [DEFAULT], through
+ * Glass.accentPrimary. Pure ARGB maths, so BrandColorTest pins it.
  */
 object BrandColor {
 
