@@ -593,3 +593,11 @@ enum KeyLegend {
     /// sit 15pt and 16.7pt under the key's top.
     static let symbolOffset: [String: CGFloat] = ["*": 4, "\u{2022}": -3]
 }
+
+/// Which tracked touches iOS no longer reports: their keys are let go, so
+/// a dropped touch never leaves a key lit (2026-12-14).
+enum TouchBook {
+    static func lost<K: Hashable, S: Sequence>(tracked: S, alive: Set<K>) -> [K] where S.Element == K {
+        tracked.filter { !alive.contains($0) }
+    }
+}

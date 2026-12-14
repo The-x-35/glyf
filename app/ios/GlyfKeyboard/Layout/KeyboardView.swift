@@ -388,6 +388,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 #endif
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        releaseLostTouches(alive: event?.allTouches)
         for touch in touches {
             let p = touch.location(in: self)
             // The phone pad's greyed digits and the number pad's empty
@@ -457,6 +458,37 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
                 break
             }
         }
+    }
+
+    /// A touch iOS dropped without an end or a cancel (the keyboard hidden
+    /// mid-press, a system gesture taking over) would leave its key lit for
+    /// good (Arpit, 2026-12-14: "my taped keys staying"): any tracked touch
+    /// that is no longer among the event's touches lets its key go.
+    private func releaseLostTouches(alive: Set<UITouch>?) {
+        guard let alive, !touchStates.isEmpty else { return }
+        for id in TouchBook.lost(tracked: touchStates.keys, alive: Set(alive.map(ObjectIdentifier.init))) {
+            if let st = touchStates.removeValue(forKey: id) { releaseKey(st) }
+        }
+    }
+
+    /// Lets a touch's key go without acting on it.
+    private func releaseKey(_ st: TouchState) {
+        st.key.setPressed(false)
+        st.key.cancelChargeRing()
+        st.invalidate()
+        if st.mode == .glide {
+            st.lit?.updateFill(pressed: false)
+            trail.end()
+        }
+        if st.mode == .space, st.space != nil { setTrackpadLook(false) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // Hidden mid-press: nothing is left lit for the next time it shows.
+        guard window == nil else { return }
+        for st in touchStates.values { releaseKey(st) }
+        touchStates.removeAll()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

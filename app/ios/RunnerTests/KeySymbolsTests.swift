@@ -89,6 +89,16 @@ final class KeyBalloonTests: XCTestCase {
     }
 }
 
+/// A touch iOS stops reporting lets its key go (2026-12-14, "my taped keys
+/// staying").
+final class TouchBookTests: XCTestCase {
+    func testLostTouchesAreTheTrackedOnesNoLongerAlive() {
+        XCTAssertEqual(Set(TouchBook.lost(tracked: [1, 2, 3], alive: [2])), [1, 3])
+        XCTAssertEqual(TouchBook.lost(tracked: [1, 2], alive: [1, 2, 9]), [])
+        XCTAssertEqual(TouchBook.lost(tracked: [Int](), alive: [1]), [])
+    }
+}
+
 /// Each iPhone width's own board (2026-12-13): Pro and Pro Max measured.
 final class AppleBoardTests: XCTestCase {
     override func setUp() { super.setUp(); KeyMetrics.modernGeometryOverride = true }

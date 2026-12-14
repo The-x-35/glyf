@@ -1632,12 +1632,20 @@ enum AppleKeyCorner {
             }
         }}
         }
-        guard let provider = CGDataProvider(data: Data(px) as CFData),
-              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+        // Drawn into an ordinary bitmap context, never a CGImage over raw
+        // bytes: a data-provider image like that stayed blank on an iPhone
+        // on iOS 27 until the key was redrawn (2026-12-14).
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { return nil }
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let dst = ctx.data else { return nil }
+        let rowBytes = ctx.bytesPerRow
+        px.withUnsafeBytes { src in
+            for y in 0..<h {
+                (dst + y * rowBytes).copyMemory(from: src.baseAddress! + y * w * 4, byteCount: w * 4)
+            }
+        }
+        guard let image = ctx.makeImage() else { return nil }
         cache[key] = image
         return image
     }

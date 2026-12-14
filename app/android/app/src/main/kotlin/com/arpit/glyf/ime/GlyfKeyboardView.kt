@@ -792,8 +792,11 @@ class GlyfKeyboardView(
             val out = 0.18f * (1f - chargeProgress)
             val sx = 1f + out * min(1f, dp(40f) / maxOf(rect.width(), 1f))
             val sy = 1f + out
-            val hw = rect.width() * sx / 2f
-            val hh = rect.height() * sy / 2f
+            // The stroke sits inside the key, so the bottom row's never
+            // loses its lower edge to the keyboard's (iOS, 2026-12-14).
+            val inset = dp(1f)
+            val hw = rect.width() * sx / 2f - inset
+            val hh = rect.height() * sy / 2f - inset
             ringPaint.strokeWidth = dp(2f)
             ringPaint.alpha = (255 * min(1f, chargeProgress * 4f)).toInt()
             canvas.drawRoundRect(
@@ -933,10 +936,9 @@ class GlyfKeyboardView(
             themeFaces.drawCallout(canvas, path, v.style.letter, v.letter.fill)
             setLegend(v.style.legend, v.letter.fill)
         } else {
-            // Glyf's balloon: the key's fill with a breath of the brand in
-            // it, and the letter in the brand where it reads (3:1), else ink.
-            val fill = if (solidLook) palette().key else if (isDark) Color.rgb(107, 107, 112) else Color.WHITE
-            keyPaint.color = BrandColor.mix(fill, accent, if (isDark) 0.16f else 0.07f)
+            // The key's own fill and ink, never the brand (Arpit, 2026-12-14:
+            // "while pressing a key the overlay should not be in brand colour").
+            keyPaint.color = if (solidLook) palette().key else if (isDark) Color.rgb(107, 107, 112) else Color.WHITE
             canvas.drawPath(path, keyPaint)
             legendOn = null
         }
@@ -945,11 +947,7 @@ class GlyfKeyboardView(
         // bulb takes a smaller one.
         val keySize = dp(if (shifted) upperLetterDp else lowerLetterDp)
         val fit = min(1f, (neckTop - bulbTop) / (fullRise - dp(15f) * s))
-        val balloonInk = if (v == null && !isDark && BrandColor.contrast(accent, keyPaint.color) >= 3.0) accent
-                         else if (v == null && isDark && BrandColor.contrast(BrandColor.mix(accent, Color.WHITE, 0.55f), keyPaint.color) >= 3.0)
-                             BrandColor.mix(accent, Color.WHITE, 0.55f)
-                         else null
-        textPaint.color = v?.keyText ?: balloonInk ?: ink()
+        textPaint.color = v?.keyText ?: ink()
         textPaint.typeface = keyFace()
         textPaint.letterSpacing = 0f
         textPaint.textSize = keySize * AppleKeyStyle.CALLOUT_LETTER * maxOf(0.82f, fit)
