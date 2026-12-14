@@ -21,7 +21,7 @@ object Entitlements {
     /** Tools behind the paywall (features.json tools.paid), for reference:
      *  [allows] needs only the free lists. */
     val PAID_TOOLS = listOf("search", "style", "translate", "calendar", "tempmail", "clipboard", "gifs",
-        "dictation", "glyfs", "pay", "games", "crypto")
+        "dictation", "glyfs", "pay", "games", "crypto", LinkShortener.TOOL)
 
     /** Features behind the paywall (features.json features.paid). */
     val PAID_FEATURES = listOf("stripChips", "aiSuggestions", "cashtags", "boundKeys", "themes",

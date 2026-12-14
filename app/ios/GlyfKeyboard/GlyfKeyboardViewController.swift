@@ -2055,6 +2055,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
         if chip == nil, paste == nil, ShareGlyf.offer(before: before) {
             chip = .action(label: "Share Glyf", query: "", intent: "shareglyf")
         }
+        // A long link just typed or pasted: its tinyurl.com one (Plus;
+        // Arpit, 2026-12-14). A link with trackers is offered their removal
+        // first, by Smart.
+        if chip == nil, hasFullAccess, Entitlements.allows(LinkShortener.toolID),
+           let found = LinkShortener.linkToShorten(before: before) {
+            chip = .action(label: LinkShortener.title, query: found.link, intent: "shorten")
+        }
         if freeStrip {
             if let c = chip, !Self.isShareChip(c),
                !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]) {
@@ -3675,6 +3682,9 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             shell?.push("crypto")
         case "calendar": setSurface(.connector("calendar"))
         case "games": setSurface(.games)
+        case LinkShortener.toolID:
+            setSurface(.none)
+            shortenLink(fromMenu: true)
         case "share":
             // A keyboard shares by typing: the link goes into the chat.
             setSurface(.none)
@@ -3927,6 +3937,11 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         if case .action(_, _, "meet") = chip {
             toolbar.showSmart(nil)
             insertMeetLink()
+            return
+        }
+        if case .action(_, _, "shorten") = chip {
+            toolbar.showSmart(nil)
+            shortenLink(fromMenu: false)
             return
         }
         if case .action(_, _, "shareglyf") = chip {
@@ -5242,6 +5257,59 @@ extension GlyfKeyboardViewController {
     /// The strip's Pay chip for a copied payment: a UPI ID or upi:// link in
     /// the copy, or a freshly copied picture (a QR to read on tap; reading it
     /// is what asks iOS for the paste). nil leaves the strip as it was.
+    /// Swaps the link the message ends on for its tinyurl.com one; from the
+    /// menu, with no link there, a copied link goes in short. TinyURL needs
+    /// the network, so Full Access.
+    func shortenLink(fromMenu: Bool) {
+        guard hasFullAccess else {
+            KeyboardToast.show(in: content, text: "Turn on Full Access to shorten links")
+            return
+        }
+        let proxy = textDocumentProxy
+        if let found = LinkShortener.linkToShorten(before: proxy.documentContextBeforeInput ?? "") {
+            LinkShortener.shorten(found.link) { [weak self] short in
+                guard let self else { return }
+                guard let short else {
+                    KeyboardToast.show(in: self.content, text: "Couldn't shorten that link")
+                    return
+                }
+                // Only while the message still ends on that link.
+                let tail = found.link + found.trailing
+                guard (proxy.documentContextBeforeInput ?? "").hasSuffix(tail) else { return }
+                for _ in 0..<tail.count { proxy.deleteBackward() }
+                proxy.insertText(short + found.trailing)
+            }
+            return
+        }
+        guard fromMenu else {
+            KeyboardToast.show(in: content, text: "No link to shorten")
+            return
+        }
+        // Only the keyboard's own copy, and only while it is the latest: reading
+        // iOS's pasteboard raises "Allow Paste?" for every new copy. A copy the
+        // keyboard hasn't seen goes in through the paste key (no prompt), and
+        // the strip then offers Shorten link on the pasted link.
+        let fresh = !ClipboardStore.pasteboardHasNewContent()
+        if fresh, let kept = ClipboardStore.load().first?.text, let copied = LinkShortener.copiedLink(kept) {
+            shortenCopied(copied)
+            return
+        }
+        KeyboardToast.show(in: content, text: fresh ? "No link to shorten" : "Paste the link first")
+    }
+
+    private func shortenCopied(_ copied: String) {
+        let proxy = textDocumentProxy
+        LinkShortener.shorten(copied) { [weak self] short in
+            guard let self else { return }
+            guard let short else {
+                KeyboardToast.show(in: self.content, text: "Couldn't shorten that link")
+                return
+            }
+            let before = proxy.documentContextBeforeInput ?? ""
+            proxy.insertText((before.last.map { $0.isWhitespace } ?? true ? "" : " ") + short)
+        }
+    }
+
     static func isShareChip(_ chip: Smart.Chip) -> Bool {
         if case .action(_, _, "shareglyf") = chip { return true }
         return false

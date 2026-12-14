@@ -190,6 +190,7 @@
 		386672EB57512144DEA7DF2F /* applekey-glyph-002D-207x117.png in Resources */ = {isa = PBXBuildFile; fileRef = F7D5662E535140E8708BB53F /* applekey-glyph-002D-207x117.png */; };
 		3870D44E2F226CA68D139335 /* applekey-dark-glyph-0059-120x135.png in Resources */ = {isa = PBXBuildFile; fileRef = DC75A49F4604F80C201E6C00 /* applekey-dark-glyph-0059-120x135.png */; };
 		398AA6DA2628909F7C59DB31 /* NotesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9781AA84DE222D4BBC690481 /* NotesStore.swift */; };
+		399B481EEAEAE8F1A83D87D6 /* LinkShortenerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 528665DE2E4296B3F9E9287A /* LinkShortenerTests.swift */; };
 		39C9EBF0E2AB83CC424B6623 /* applekey-dark-glyph-005F-119x135.png in Resources */ = {isa = PBXBuildFile; fileRef = E3CC53CCE8C0CEECE9D8DE21 /* applekey-dark-glyph-005F-119x135.png */; };
 		39FB40B8501AB721A18061C2 /* applekey-dark-glyph-0026-120x135.png in Resources */ = {isa = PBXBuildFile; fileRef = FAE84DFFB56C8831C80E79D5 /* applekey-dark-glyph-0026-120x135.png */; };
 		3ACA1F93D03E811C2C88785D /* applekey-dark-glyph-0038-207x116.png in Resources */ = {isa = PBXBuildFile; fileRef = E95514BC050B094894E59CC7 /* applekey-dark-glyph-0038-207x116.png */; };
@@ -453,6 +454,7 @@
 		8C925CBEA5B9F81EDAA9B1F2 /* theme-sonar-return.caf in Resources */ = {isa = PBXBuildFile; fileRef = 73FC74D37D559816CBC76406 /* theme-sonar-return.caf */; };
 		8CCF5DBAC4702A31E3D143F4 /* applekey-glyph-0035-208x116.png in Resources */ = {isa = PBXBuildFile; fileRef = 343400AC50789F3AD42120A7 /* applekey-glyph-0035-208x116.png */; };
 		8CDFDA410E29956D1735FA6D /* Autocorrect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06CC38085C3400E0BFBEF26D /* Autocorrect.swift */; };
+		8D397C28F5B5EF0143EF29BA /* LinkShortener.swift in Sources */ = {isa = PBXBuildFile; fileRef = E632FD6AA5B200249784F20A /* LinkShortener.swift */; };
 		8D6EB123684E9A44A112DC02 /* BYOKTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0871686EAA5BB58AADC915EB /* BYOKTests.swift */; };
 		8E6A5A1F5513539AC55DB2C0 /* scanlines.png in Resources */ = {isa = PBXBuildFile; fileRef = C3F6B051CAAD6F2855EDE3F4 /* scanlines.png */; };
 		8EE319B1516CC2D1684B7013 /* EmojiData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFAFFC06C09A0F4C0BC665EE /* EmojiData.swift */; };
@@ -536,6 +538,7 @@
 		A599DF0D9A7A026F98963809 /* AIAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B4D870EDF320A6D0AE210B /* AIAction.swift */; };
 		A67F2EC26286C5FFDA0C4701 /* applekey-dark-shift-off-131x129.png in Resources */ = {isa = PBXBuildFile; fileRef = B9B84C0B503EBAB61C4095B3 /* applekey-dark-shift-off-131x129.png */; };
 		A6D8A76CAD2312CB981C1415 /* Limelight-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BB19721BF481EA2883DE65B5 /* Limelight-Regular.ttf */; };
+		A6F7CA51DF4FAD707ED14E17 /* LinkShortener.swift in Sources */ = {isa = PBXBuildFile; fileRef = E632FD6AA5B200249784F20A /* LinkShortener.swift */; };
 		A6FBB7E0213DB2EAFE7E9C62 /* ControlScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB08610153E93D016950991C /* ControlScrollView.swift */; };
 		A70E87623F533BB556FE4273 /* applekey-glyph-002F-120x135.png in Resources */ = {isa = PBXBuildFile; fileRef = 7D71C139A9EFF45ED26C7BE5 /* applekey-glyph-002F-120x135.png */; };
 		A7245424DA0732FEEDEDBD6A /* DMSerifDisplay-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2499750879D48C6191B7ADAC /* DMSerifDisplay-Regular.ttf */; };
@@ -1163,6 +1166,7 @@
 		5218EB3640205FFB10A5E548 /* applekey-dark-glyph-0035-208x116.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-glyph-0035-208x116.png"; sourceTree = "<group>"; };
 		5253317468FD8623A05CDE0A /* applekey-dark-123side-278x116.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-123side-278x116.png"; sourceTree = "<group>"; };
 		5279EA49326511A6185039AC /* applekey-dark-shift-off-150x135.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-shift-off-150x135.png"; sourceTree = "<group>"; };
+		528665DE2E4296B3F9E9287A /* LinkShortenerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkShortenerTests.swift; sourceTree = "<group>"; };
 		52C9CE01A7119E76AFF31E8A /* applekey-dark-glyph-005D-120x135.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-glyph-005D-120x135.png"; sourceTree = "<group>"; };
 		52DAEDE48090893A07EC7B44 /* applekey-glyph-005B-207x116.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-glyph-005B-207x116.png"; sourceTree = "<group>"; };
 		52EF1A32EB37A55239FB2C50 /* applekey-dark-glyph-005C-208x117.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-glyph-005C-208x117.png"; sourceTree = "<group>"; };
@@ -1615,6 +1619,7 @@
 		E46B9884C62D41962509FCA0 /* KeyboardToast.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardToast.swift; sourceTree = "<group>"; };
 		E4EBEDF26FE71B2175AD7470 /* applekey-dark-globe-192x116.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-globe-192x116.png"; sourceTree = "<group>"; };
 		E4FA32D8AB8A81BFE76AF575 /* GlyfBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlyfBar.swift; sourceTree = "<group>"; };
+		E632FD6AA5B200249784F20A /* LinkShortener.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkShortener.swift; sourceTree = "<group>"; };
 		E6427A527CF02C603C3970FD /* applekey-dark-glyph-0030-120x135.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-glyph-0030-120x135.png"; sourceTree = "<group>"; };
 		E719FCD9C14049C3D913E0EC /* crosshatch.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = crosshatch.png; sourceTree = "<group>"; };
 		E7E9199EF2E432ED30F0BAE1 /* applekey-dark-glyph-0073-207x117.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = "applekey-dark-glyph-0073-207x117.png"; sourceTree = "<group>"; };
@@ -1837,6 +1842,7 @@
 				B6BA10AEDAA9A673FBE29C5F /* BrandAndShareTests.swift */,
 				D91EB3B0E437F96DE5711086 /* KeySymbolFitTests.swift */,
 				A99CD84F6389D98B82B10785 /* KeySymbolsTests.swift */,
+				528665DE2E4296B3F9E9287A /* LinkShortenerTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -2013,6 +2019,7 @@
 				5D4D5E1B8812C2E3A5ED05BE /* Entitlements.swift */,
 				D55B382310018B5BAFF9AB13 /* UpiLink.swift */,
 				FC7158BFE638640AA5F74D36 /* ShareGlyf.swift */,
+				E632FD6AA5B200249784F20A /* LinkShortener.swift */,
 			);
 			name = Engine;
 			path = Engine;
@@ -3722,6 +3729,7 @@
 				31BAC170C48D39A8AEF3D38E /* UpiPaySurface.swift in Sources */,
 				95F73A41AB08D1D3A1004350 /* BYOK.swift in Sources */,
 				3103D107FE997D8C63F28812 /* ShareGlyf.swift in Sources */,
+				8D397C28F5B5EF0143EF29BA /* LinkShortener.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3826,6 +3834,8 @@
 				5B661127E8E38CF3F300E1EE /* ShareGlyf.swift in Sources */,
 				720B11722D0785AD8A3326A8 /* KeySymbolFitTests.swift in Sources */,
 				D6BA81FAAD496F1ED10E6E1B /* KeySymbolsTests.swift in Sources */,
+				A6F7CA51DF4FAD707ED14E17 /* LinkShortener.swift in Sources */,
+				399B481EEAEAE8F1A83D87D6 /* LinkShortenerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

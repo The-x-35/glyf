@@ -1102,6 +1102,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             // The keyboard's own settings, in the keyboard (iOS's shell screen).
             "settings" -> showSettingsPanel()
             ShareGlyf.TOOL -> { dismissFeaturePanel(); shareGlyf() }
+            LinkShortener.TOOL -> { dismissFeaturePanel(); shortenFromMenu() }
         }
     }
 
@@ -1120,6 +1121,71 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             hideStripChip()
             shareGlyf()
         }
+    }
+
+    /** A long link just typed or pasted (LinkShortener.linkToShorten): the
+     *  strip offers Shorten link, on a paid plan only. True when the chip is
+     *  up. [before] is the strip's 96 characters; a link longer than that
+     *  is read again in full. */
+    private fun updateShortenChip(before: String): Boolean {
+        val busy = isSecureField() || featurePanel != null || translateStrip != null || !allows(LinkShortener.TOOL)
+        var text = before
+        if (!busy && text.length >= 96 && text.trimEnd().none { it.isWhitespace() })
+            text = currentInputConnection?.getTextBeforeCursor(4000, 0)?.toString() ?: text
+        val found = if (busy) null else LinkShortener.linkToShorten(text)
+        if (found == null) {
+            if (stripChipKind == "shorten") hideStripChip()
+            return false
+        }
+        if (stripChipKind == "shorten") return true
+        return showStripChip("shorten", null, LinkShortener.TITLE, "Shorten", lead = "link") {
+            hideStripChip()
+            shortenLink(found.first, found.second)
+        }
+    }
+
+    /** One TinyURL call at a time (a second tap waits for the first). */
+    private var shortening = false
+
+    /** The g menu's Shorten link: the link the text before the cursor ends
+     *  on, else a copied link (the short one goes in at the cursor), else
+     *  a notice. */
+    private fun shortenFromMenu() {
+        val ic = currentInputConnection
+        val before = ic?.getTextBeforeCursor(4000, 0)?.toString() ?: ""
+        LinkShortener.linkToShorten(before)?.let { (link, trailing) -> shortenLink(link, trailing); return }
+        val copy = com.arpit.glyf.store.ClipboardStore.clipText(this)
+        val copied = LinkShortener.copiedLink(copy)
+        if (copied == null) { notice("No link to shorten"); return }
+        shortenLink(copied, "", replace = false)
+    }
+
+    /** Asks TinyURL off the main thread, then puts the short link in: in
+     *  place of [link] + [trailing] when [replace] (only if the text still
+     *  ends on them), else at the cursor. Nothing changes while it waits. */
+    private fun shortenLink(link: String, trailing: String, replace: Boolean = true) {
+        if (shortening) return
+        shortening = true
+        Thread {
+            val short = LinkShortener.shorten(link)
+            main.post {
+                shortening = false
+                if (short == null) { notice("Couldn't shorten that link"); return@post }
+                val ic = currentInputConnection ?: return@post
+                if (!replace) {
+                    ic.commitText(short, 1)
+                } else {
+                    val old = link + trailing
+                    val now = ic.getTextBeforeCursor(old.length, 0)?.toString()
+                    if (now != old) return@post
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(old.length, 0)
+                    ic.commitText(short + trailing, 1)
+                    ic.endBatchEdit()
+                }
+                updateSuggestions()
+            }
+        }.start()
     }
 
     /** Share Glyf (the g menu's tile, the strip's chip after "glyf"): the
@@ -4646,6 +4712,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val engine = KeyboardTyping.engine
         if (updateSmartChip(before)) return
         if (updateShareChip(before)) return
+        if (updateShortenChip(before)) return
         refreshClipCard()
         if (word.isEmpty()) {
             val corr = undoableCorrection(before)

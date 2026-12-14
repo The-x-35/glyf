@@ -167,7 +167,7 @@ final class GlyfShell: UIView, UITableViewDataSource, UITableViewDelegate {
         ("clipboard", "Clipboard"), ("gifs", "GIFs"),
         ("ask", "Ask Glyf"), ("dictation", "Voice"), ("glyfs", "My glyfs"),
         ("pay", "Pay"), ("calculator", "Calculator"), ("crypto", "Crypto"),
-        ("games", "Games"), ("share", "Share Glyf"), ("settings", "Settings"),
+        ("games", "Games"), ("shorten", "Shorten link"), ("share", "Share Glyf"), ("settings", "Settings"),
     ]
 
     /// The saved order, with tools added since it was saved at the end. An

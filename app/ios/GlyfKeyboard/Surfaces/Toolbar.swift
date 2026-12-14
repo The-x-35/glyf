@@ -127,6 +127,7 @@ final class GlyfToolbar: UIView {
         "calculator": "plus.forwardslash.minus",
         "crypto": "bitcoinsign.circle",
         "share": "square.and.arrow.up",
+        "shorten": "link",
     ]
 
     /// The tools the strip shows, in its order. The g menu offers the rest:

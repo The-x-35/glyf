@@ -8,6 +8,7 @@ KB_DIR = File.expand_path('../app/ios/GlyfKeyboard', __dir__)
 
 # Files whose logic is pure enough to unit-test from RunnerTests (host-app bundle).
 TEST_SHARED = %w[
+  Engine/LinkShortener.swift
   Engine/ShareGlyf.swift
   Engine/SecretScanner.swift
   Engine/TextPDF.swift

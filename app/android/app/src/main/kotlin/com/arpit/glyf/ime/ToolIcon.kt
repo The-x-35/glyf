@@ -522,8 +522,8 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
                 }
                 c.drawText("Aa", cx, cy + dp(5f), t)
             }
-            // SF link: two chain links, on the slant.
-            "link" -> {
+            // SF link: two chain links, on the slant (also Shorten link's tile).
+            "link", LinkShortener.TOOL -> {
                 c.save()
                 c.rotate(-45f, cx, cy)
                 val w = dp(8.4f); val h = dp(5.2f); val r = h / 2
@@ -774,6 +774,8 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
             "ask" to "Ask Glyf", "dictation" to "Voice", "glyfs" to "My glyfs",
             "pay" to "Pay", "crypto" to "Crypto", "games" to "Games", "settings" to "Settings",
             ShareGlyf.TOOL to ShareGlyf.TITLE,
+            // Shorten link (Plus), 2026-12-14: TinyURL from the phone.
+            LinkShortener.TOOL to LinkShortener.TITLE,
         )
 
         /** Tools that were folded into another (user, 2026-09-29): Emoji has

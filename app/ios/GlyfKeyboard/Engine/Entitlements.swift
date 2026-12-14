@@ -50,6 +50,7 @@ enum Entitlements {
         case "tempmail": return "Temp mail"
         case "gifs": return "GIFs and stickers"
         case "stripChips": return "Smart answers"
+        case "shorten": return "Shorten link"
         case "translateBar", "translate": return "Translate"
         case "aiSuggestions": return "AI suggestions"
         case "cashtags": return "Prices and charts"
