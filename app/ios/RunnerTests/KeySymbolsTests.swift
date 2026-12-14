@@ -65,12 +65,27 @@ final class KeyBalloonTests: XCTestCase {
         XCTAssertFalse(KeyLegend.showsBalloon(spec: KeySpec(kind: .space), isBound: false))
     }
 
-    func testBubbleInkIsTheBrand() {
+    /// The press bubble's letter is the key's own ink, never the brand
+    /// colour (Arpit, 2026-12-14: "the overlay should not be in brand colour").
+    func testBubbleInkIsTheKeysInk() {
+        for dark in [false, true] {
+            Glass.isDark = dark
+            XCTAssertEqual(Glass.popupInk, Glass.keyInk)
+            XCTAssertNotEqual(Glass.popupInk, Glass.accentPrimary)
+        }
         Glass.isDark = false
-        XCTAssertEqual(Glass.popupBrandInk, Glass.accentPrimary)
+    }
+
+    /// iOS 27 dark keys draw their face as their own rounded fill, never
+    /// the pixel overlay, so every key shows from the start (Arpit,
+    /// 2026-12-14, iPhone 16 Pro on iOS 27); light keeps Apple's corners.
+    func testDarkKeysDrawTheirOwnFace() {
         Glass.isDark = true
-        XCTAssertNotEqual(Glass.popupBrandInk, Glass.accentPrimary)   // lifted to read on #464646
+        XCTAssertEqual(Glass.plainFaceRadius(board: nil), Glass.radiusKey)
+        XCTAssertEqual(Glass.plainFaceRadius(board: 9), 9)
         Glass.isDark = false
+        XCTAssertNil(Glass.plainFaceRadius(board: nil))
+        XCTAssertEqual(Glass.plainFaceRadius(board: 9), 9)
     }
 }
 

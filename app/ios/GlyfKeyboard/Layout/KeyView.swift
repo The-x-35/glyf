@@ -283,7 +283,7 @@ final class KeyView: UIControl {
         // A board that keeps its corner as a radius (the Duo opened): Apple's
         // radius, and its glyph and icon pixels still go on top.
         if appleFill, Glass.skin == nil, Glass.iOS27Keys, scale == 3, !spec.pad,
-           let r = KeyLetterFace.board(screenWidth: superview?.bounds.width ?? 0)?.cornerRadius {
+           let r = Glass.plainFaceRadius(board: KeyLetterFace.board(screenWidth: superview?.bounds.width ?? 0)?.cornerRadius) {
             cornerPatch.isHidden = true
             layer.cornerRadius = r
             layer.cornerCurve = .continuous
@@ -977,9 +977,9 @@ final class KeyView: UIControl {
     /// 65.67pt tall), 3pt above the key's top, a 14pt continuous corner, a
     /// soft shadow; white in light, #464646 fading to #505050 in dark. The
     /// letter is the key's own face at 38pt, its baseline 46.33pt down,
-    /// centred. At the screen's edge it slides in to stay whole. Glyf's mark
-    /// on it: the letter in the brand colour (Arpit, 2026-12-13: "popup
-    /// should match too with purple branding as ours").
+    /// centred. At the screen's edge it slides in to stay whole. The letter is
+    /// the key's own ink, never the brand colour (Arpit, 2026-12-14: "while
+    /// pressing a key the overlay should not be in brand colour").
     private func showBubble27(in host: UIView) {
         let k = frame
         let scale = k.width / KeyLetterFace.appleKeyWidth
@@ -1019,7 +1019,7 @@ final class KeyView: UIControl {
         let big = UILabel(frame: CGRect(x: 0, y: 46.33 * (h / 65.67) - font.ascender, width: w, height: font.lineHeight))
         big.textAlignment = .center
         big.font = font
-        big.textColor = Glass.skin != nil ? Glass.popupInk : Glass.popupBrandInk
+        big.textColor = Glass.popupInk
         big.text = label.text
         bubble.addSubview(big)
         host.addSubview(bubble)
@@ -1041,7 +1041,12 @@ final class KeyView: UIControl {
         guard !Glass.reduceMotion else { return }
         cancelChargeRing()
         let ring = CAShapeLayer()
-        ring.path = UIBezierPath(roundedRect: bounds, cornerRadius: Glass.radiusKey).cgPath
+        // The stroke sits inside the key: centred on its edge, half of it
+        // fell outside and the bottom row's lost its lower half to the
+        // keyboard's edge (Arpit, 2026-12-14: "the bottom is being cut when
+        // i pressed the spacebar long").
+        ring.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1),
+                                 cornerRadius: max(0, Glass.radiusKey - 1)).cgPath
         ring.fillColor = nil
         ring.strokeColor = Glass.accentPrimary.cgColor
         ring.lineWidth = 2

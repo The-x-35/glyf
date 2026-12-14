@@ -443,12 +443,6 @@ enum Glass {
         if let v = skinVariant { return UIColor(rgb: v.popupText) }
         return keyInk
     }
-    /// The letter in iOS 27's press bubble: the brand colour, lifted toward
-    /// white on the dark bubble so it reads (Glyf purple on #464646 is
-    /// under 3:1).
-    static var popupBrandInk: UIColor {
-        isDark ? accentPrimary.blend(.white, 0.45) : accentPrimary
-    }
     /// The space bar: the letter colour today; a theme may give it its own.
     static var fillKeySpace: UIColor {
         if let v = skinVariant { return UIColor(rgb: v.space.fill) }
@@ -626,6 +620,15 @@ enum Glass {
     /// (2026-12-13 audit): ours at 9.5 fitted 9.17pt by the same method,
     /// Apple's 8.30, so 8.6 draws the same curve.
     static let radiusKey: CGFloat = 7.88
+    /// The corner an iOS 27 key at rest draws as its own fill instead of
+    /// Apple's pixel overlay: a board's own radius (the Duo opened), and
+    /// every dark key. The dark overlay is the whole face, and on an iPhone
+    /// on iOS 27 it stayed blank until a key had been pressed once, so the
+    /// board showed only the keys already typed on (Arpit, 2026-12-14: "my
+    /// taped keys staying"). nil: light, Apple's corner pixels.
+    static func plainFaceRadius(board: CGFloat?) -> CGFloat? {
+        board ?? (isDark ? radiusKey : nil)
+    }
     static let radiusCard: CGFloat = 18
     static let radiusSheet: CGFloat = 28
     static let unit: CGFloat = 4
