@@ -24,7 +24,7 @@ cashtag was typed.
 
 ## Install
 
-- APK: **APK_LINK** (Android 9+, Seeker or any phone or emulator).
+- APK: **[glyf-coingecko.apk](https://github.com/The-x-35/glyf/releases/download/coingecko-seeker-1/glyf-coingecko.apk)** (Android 9+, Seeker or any phone or emulator; the Solana dApp Store build).
 - Settings → System → Keyboard → On-screen keyboard → turn on **Glyf**, then
   switch to it in any text field.
 - A wallet that speaks Mobile Wallet Adapter: the Seeker's own wallet, or
@@ -38,8 +38,9 @@ holds **demo funds** so Buy reaches your wallet's signature without real SOL:
 
 1. On the sign-in screen, **tap the orb three times**.
 2. Enter the reviewer password from the submission notes.
-3. Keyboard settings → Money → **Wallet** on, then **Connect** your wallet
-   (Fake Wallet: Authorize).
+3. Profile → **Wallet** → turn on **Crypto in the keyboard**, then **Connect**
+   your wallet (Fake Wallet: Authorize). Tapping Buy with it off brings you
+   to this page too.
 
 On the review account the Buy panel shows **◎ 1 demo**, the wallet signs the
 order, and nothing is sent: the result says *"Review account: demo funds,
@@ -99,9 +100,14 @@ CoinGecko is credited on the card wherever its data shows.
 - `7ad191f` Cashtag prices and the chart are free on every plan; the review
   account's demo funds (sign, never send).
 - `42296f4` The demo balance is labelled on the Buy panel.
+- `363d970` The plan is the server's word: the keyboard asks the server each
+  time it opens (a plan ticket the server signs, ECDSA P-256), and the
+  server refuses paid routes to free accounts.
+- `2b2ef37` The wallet's switch lives on Profile › Wallet; Buy or Sell with it
+  off opens that page, and once on they open the Buy panel in the keyboard.
 - Tests: `app/android/app/src/test/.../MarketPanelTest.kt`, `DemoFundsTest.kt`,
   `EntitlementsTest.kt`; `app/test/wallet/review_funds_test.dart`,
-  `wallet_name_test.dart`; `app/ios/RunnerTests/MarketMathTests.swift`.
+  `wallet_name_test.dart`, `wallet_switch_test.dart`; `ServerPlanTest.kt`, `ServerPlanTests.swift`, `server/test/planticket.test.ts`; `app/ios/RunnerTests/MarketMathTests.swift`.
 
 Everything else in this repo (the keyboard, AI, vault, calendar…) predates
 1 Dec and is not part of the entry.
