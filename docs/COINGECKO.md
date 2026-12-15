@@ -95,10 +95,10 @@ CoinGecko is credited on the card wherever its data shows.
   over the keys (price, draggable range line, MCap/Vol/Liq, safety flag,
   credit), Buy and Sell.
 - `e3cd765` Buy/Sell with the wallet off open the wallet switch.
-- `4897654` The screen between the keyboard and the wallet names the MWA wallet.
-- `a70efaf` Cashtag prices and the chart are free on every plan; the review
+- `60c400f` The screen between the keyboard and the wallet names the MWA wallet.
+- `7ad191f` Cashtag prices and the chart are free on every plan; the review
   account's demo funds (sign, never send).
-- `b10b52f` The demo balance is labelled on the Buy panel.
+- `42296f4` The demo balance is labelled on the Buy panel.
 - Tests: `app/android/app/src/test/.../MarketPanelTest.kt`, `DemoFundsTest.kt`,
   `EntitlementsTest.kt`; `app/test/wallet/review_funds_test.dart`,
   `wallet_name_test.dart`; `app/ios/RunnerTests/MarketMathTests.swift`.
