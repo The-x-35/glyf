@@ -5165,8 +5165,16 @@ extension GlyfKeyboardViewController: PotSurfaceDelegate {
 
 extension GlyfKeyboardViewController: MarketSurfaceDelegate {
 
+    /// Tapping Buy or Sell on a token's card is the opt-in: the wallet
+    /// switch goes on here and the panel opens in the keyboard, never a trip
+    /// to the app's Settings (Arpit, 15 Dec: Buy opened Settings).
+    private func turnWalletOn() {
+        guard !GlyfToolbar.walletOn else { return }
+        SettingsStore.update { $0.walletEnabled = true }
+    }
+
     func marketBuy(mint: String, symbol: String, price: String?) {
-        guard GlyfToolbar.walletOn else { setSurface(.none); openApp(path: "wallet"); return }
+        turnWalletOn()
         // A share Base has ($apple): bought there with USDC, on Uniswap.
         if let ticker = TradeIntent.baseStock(symbol), let t = TradeIntent.parse("buy $10 of \(ticker.lowercased()) on base") {
             openTradePanel(t)
@@ -5183,7 +5191,7 @@ extension GlyfKeyboardViewController: MarketSurfaceDelegate {
     }
 
     func marketSell(mint: String, symbol: String) {
-        guard GlyfToolbar.walletOn else { setSurface(.none); openApp(path: "wallet"); return }
+        turnWalletOn()
         // Selling is a buy of USDC paid in the token.
         pendingPay = .buy(mint: PaySurface.usdcMint, symbol: "USDC", price: nil)
         pendingPayWith = (mint, symbol)

@@ -582,6 +582,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  2026-10-14): off, no Pay tool, no Send or Buy, no Buy beside a price. */
     private val walletOn: Boolean get() = settings.optBoolean("walletEnabled", false)
 
+    /** The wallet switch on from the keyboard, for a Buy or Sell tapped on a
+     *  token's card: that tap is the person asking for it. */
+    private fun turnWalletOn() {
+        if (walletOn) return
+        settings.put("walletEnabled", true)
+        SettingsStore.save(this, settings.toString())
+    }
+
     /** Whether the plan the app saved (`plan`: free, plus or max) opens tool
      *  or feature [id] (Entitlements; Arpit, 2026-12-13: "move all features
      *  to paid features now"). */
@@ -6428,14 +6436,16 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             backendURL = settings.optString("backendURL"),
             mint = mint, symbol = symbol, price = price,
             onBuy = onBuy@{ sym, shownPrice ->
-                if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return@onBuy }
+                // Tapping Buy is the opt-in: the wallet goes on here, no trip
+                // to the app's switch (Arpit, 15 Dec: Buy opening Settings).
+                turnWalletOn()
                 // A share Base has ($apple): bought there with USDC, on Uniswap (android-trade).
                 val onBase = TradeIntent.baseStock(sym)?.let { TradeIntent.parse("buy \$10 of ${it.lowercase()} on base") }
                 if (onBase != null) showTradePanel(onBase)
                 else showPayPanel(PayPanelView.Intent.Buy(mint, sym, shownPrice))
             },
             onSell = onSell@{ sym ->
-                if (!walletOn) { dismissFeaturePanel(); openAppPath("wallet"); return@onSell }
+                turnWalletOn()
                 // Selling is a buy of USDC paid in the token.
                 showPayPanel(PayPanelView.Intent.Buy(PayPanelView.USDC, "USDC", null, payWith = mint, payWithSymbol = sym))
             },
