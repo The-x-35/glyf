@@ -219,8 +219,9 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       await WalletFlow.loadEnabled();
       switch (walletLinkTarget(enabled: WalletFlow.enabled.value, to: to)) {
         case WalletLinkTarget.turnOn:
-          // Buy or Sell with the wallet off: the switch that turns it on.
-          _push('keyboard', (_) => const KeyboardScreen(walletFirst: true), replace: false);
+          // Buy or Sell with the wallet off: Profile › Wallet, whose switch
+          // turns it on (Arpit, 15 Dec: "open ... on the wallet side").
+          _push('wallet', (_) => const WalletScreen(), replace: false);
           return;
         case WalletLinkTarget.wallet:
           // The strip's Pay tool, with nobody to pay yet: the wallet itself.

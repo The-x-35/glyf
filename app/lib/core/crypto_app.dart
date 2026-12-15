@@ -8,7 +8,7 @@ import 'telemetry.dart';
 ///
 /// Arpit, 2026-12-13: a crypto switch on Home and in onboarding that hides
 /// ONLY the Crypto app. $ticker chips stay, and the wallet keeps its own
-/// switch (`walletEnabled`, Profile › Keyboard › Money), which this never
+/// switch (`walletEnabled`, Profile › Wallet), which this never
 /// touches.
 ///
 /// Kept in the shared settings the keyboards read, as `cryptoApp`. A phone

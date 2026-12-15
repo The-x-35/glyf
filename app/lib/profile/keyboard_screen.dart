@@ -14,7 +14,6 @@ import '../core/telemetry.dart';
 import '../core/theme.dart';
 import '../core/themes.dart';
 import '../core/upi_apps.dart';
-import '../wallet/wallet_flow.dart';
 import 'theme_preview.dart';
 
 /// Everything about the keyboard on one page: how it looks, then how it types.
@@ -23,11 +22,7 @@ import 'theme_preview.dart';
 /// the way Gboard keeps "Theme" inside its own settings rather than as a
 /// destination of its own.
 class KeyboardScreen extends StatefulWidget {
-  /// [walletFirst]: opened from the keyboard's Buy or Sell with the wallet
-  /// off, so the Money card (with the Wallet switch) leads the page.
-  const KeyboardScreen({super.key, this.walletFirst = false});
-
-  final bool walletFirst;
+  const KeyboardScreen({super.key});
 
   @override
   State<KeyboardScreen> createState() => _KeyboardScreenState();
@@ -155,11 +150,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
         children: [
-          if (widget.walletFirst) ...[
-            _label('Money'),
-            _moneyCard(),
-            const SizedBox(height: 18),
-          ],
           _label('Look'),
           _grid([
             _tile('Glyf',
@@ -233,14 +223,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             _switch('Share Glyf in menu', ShareGlyf.key, fallback: true),
           ]),
           const SizedBox(height: 18),
-          // The wallet is a feature people turn on (Arpit, 2026-10-14: "have
-          // wallet as feature which we can enable from settings and not for
-          // everyone"): Send, Buy and the Wallet screen appear with it.
-          if (!widget.walletFirst) ...[
-            _label('Money'),
-            _moneyCard(),
-            const SizedBox(height: 18),
-          ],
+          // The wallet's own switch is on Profile › Wallet (15 Dec 2026).
+          _label('Money'),
+          _moneyCard(),
+          const SizedBox(height: 18),
           _label('Clipboard & AI'),
           _card([
             _switch('Keep what you copy', 'clipboardHistory', fallback: true),
@@ -306,7 +292,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
               return;
             }
             _set(key, v);
-            if (key == 'walletEnabled') WalletFlow.enabled.value = v;
           },
         ),
       ]),
@@ -401,7 +386,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
   /// in India the UPI app Pay opens. Labels and switches only.
   Widget _moneyCard() => _card([
         _currencyRow(),
-        _switch('Wallet', 'walletEnabled'),
         _cryptoSwitch(),
         if (_upiOptions case final apps? when apps.isNotEmpty) _upiRow(apps),
       ]);

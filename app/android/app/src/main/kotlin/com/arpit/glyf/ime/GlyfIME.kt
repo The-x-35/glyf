@@ -578,7 +578,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
     }
 
-    /** The wallet turned on in the app (Profile › Keyboard › Wallet,
+    /** The wallet turned on in the app (Profile › Wallet,
      *  2026-10-14): off, no Pay tool, no Send or Buy, no Buy beside a price. */
     private val walletOn: Boolean get() = settings.optBoolean("walletEnabled", false)
 

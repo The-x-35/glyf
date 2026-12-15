@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -68,6 +69,7 @@ class _WalletScreenState extends State<WalletScreen> {
   @override
   void initState() {
     super.initState();
+    WalletFlow.loadEnabled();
     WalletFlow.link.addListener(_refresh);
     WalletFlow.load().then((_) => _refresh());
     EvmSigner.load().then((_) {
@@ -280,13 +282,17 @@ class _WalletScreenState extends State<WalletScreen> {
         title: const Text('Wallet', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([WalletFlow.link, EvmSigner.address, HotWallet.account]),
+        listenable: Listenable.merge([WalletFlow.enabled, WalletFlow.link, EvmSigner.address, HotWallet.account]),
         builder: (context, _) {
+          final on = WalletFlow.enabled.value;
           return RefreshIndicator(
             onRefresh: () => Future.wait([_refresh(), _refreshEvm(), _refreshNear()]),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
+                _enableCard(on),
+                if (on) ...[
+                const SizedBox(height: 14),
                 _totalHeader(),
                 const SizedBox(height: 14),
                 _ethereumCard(),
@@ -300,6 +306,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Glass.danger, fontSize: 14, fontWeight: FontWeight.w600)),
                 ],
+                ],
               ],
             ),
           );
@@ -307,6 +314,25 @@ class _WalletScreenState extends State<WalletScreen> {
       ),
     );
   }
+
+  /// The wallet's own switch (Arpit, 15 Dec: Buy in the keyboard should
+  /// land here, on the wallet, not on the Keyboard page). On, the keyboard's
+  /// Buy and Sell open their panel; off, they bring you back here.
+  Widget _enableCard(bool on) => GlassCard(
+        key: const ValueKey('wallet:enable'),
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        child: Row(children: [
+          const Expanded(child: Text('Crypto in the keyboard', style: TextStyle(fontSize: 15))),
+          Semantics(
+            identifier: 'wallet:enable',
+            child: CupertinoSwitch(
+              value: on,
+              activeTrackColor: Glass.ink,
+              onChanged: (v) => WalletFlow.setEnabled(v),
+            ),
+          ),
+        ]),
+      );
 
   Widget _totalHeader() {
     final total = _total;

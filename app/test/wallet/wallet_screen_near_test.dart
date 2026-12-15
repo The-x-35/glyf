@@ -33,7 +33,7 @@ void main() {
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(bridge, null));
 
   testWidgets('three cards side by side; NEAR shows the HOT account and Disconnect forgets only it', (tester) async {
-    shared = {'nearAccount': 'arpit.near', 'nearPublicKey': 'ed25519:7xKX', 'nearWallet': 'hot', 'haptics': false};
+    shared = {'walletEnabled': true, 'nearAccount': 'arpit.near', 'nearPublicKey': 'ed25519:7xKX', 'nearWallet': 'hot', 'haptics': false};
     tester.view.physicalSize = const Size(1200, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -55,7 +55,7 @@ void main() {
   });
 
   testWidgets('the NEAR card’s Group pot row: its value and nothing under it, saved as nearPot', (tester) async {
-    shared = {'nearAccount': 'arpit.near', 'nearPublicKey': 'ed25519:7xKX', 'nearWallet': 'hot', 'haptics': false};
+    shared = {'walletEnabled': true, 'nearAccount': 'arpit.near', 'nearPublicKey': 'ed25519:7xKX', 'nearWallet': 'hot', 'haptics': false};
     tester.view.physicalSize = const Size(1200, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets('the Group pot row shows with no NEAR account connected too', (tester) async {
-    shared = {'nearPot': 'build.sputnik-dao.near'};
+    shared = {'walletEnabled': true, 'nearPot': 'build.sputnik-dao.near'};
     tester.view.physicalSize = const Size(1200, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

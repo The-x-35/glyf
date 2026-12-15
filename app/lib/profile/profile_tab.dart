@@ -415,12 +415,14 @@ class _ProfileTabState extends State<ProfileTab> with WidgetsBindingObserver {
           ),
           ValueListenableBuilder<bool>(
             valueListenable: WalletFlow.enabled,
-            builder: (context, on, _) => !on ? const SizedBox.shrink() : ValueListenableBuilder<WalletLink?>(
+            builder: (context, on, _) => ValueListenableBuilder<WalletLink?>(
             valueListenable: WalletFlow.link,
             builder: (context, link, _) => _navCard(
               icon: Icons.account_balance_wallet_outlined,
               title: 'Wallet',
-              trailingText: link != null
+              trailingText: !on
+                  ? 'Off'
+                  : link != null
                   ? Sol.short(link.address)
                   : EvmSigner.address.value != null
                       ? EvmSigner.short(EvmSigner.address.value!)

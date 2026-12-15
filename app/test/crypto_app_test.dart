@@ -81,8 +81,9 @@ void main() {
     await settle(tester);
     expect(find.text('Crypto tools'), findsOneWidget);
     final row = find.byKey(const ValueKey('settings:crypto'));
-    // In the Money card, beside the wallet's own switch.
-    expect(find.text('Wallet'), findsOneWidget);
+    // In the Money card; the wallet's own switch moved to Profile › Wallet
+    // (15 Dec 2026), so it is not on this page.
+    expect(find.text('Wallet'), findsNothing);
     final toggle = find.descendant(of: row, matching: find.byType(CupertinoSwitch));
     expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
 
