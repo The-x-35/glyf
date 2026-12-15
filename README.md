@@ -2,6 +2,13 @@
 
 AI keyboard for iPhone and Android. *Type less. glyf more.*
 
+> **COINGECKO × SOLANA MOBILE (Long Tail, Dec 2026): a token's CoinGecko card
+> inside the keyboard.** Type `$bonk` in any chat → **Chart** → price, range
+> line, MCap/Vol/Liq, safety flag → **Buy/Sell** signed over Mobile Wallet
+> Adapter. Judges, start at **[docs/COINGECKO.md](docs/COINGECKO.md)**: the
+> APK, the review account with demo funds, do-X-see-Y steps, how the CoinGecko
+> API and Solana Mobile are used, and what was built from 1 Dec.
+
 > **NEAR HACKATHON (Nov 2026): Glyf × NEAR.** Swaps, sends and pay links across
 > 21 chains through NEAR Intents, typed in any chat, with Guard and private AI on
 > NEAR AI Cloud. Judges, start at **[docs/NEAR.md](docs/NEAR.md)**: it has the
