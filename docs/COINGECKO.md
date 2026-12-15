@@ -20,7 +20,7 @@ cashtag was typed.
 |---|---|---|---|
 | ![](coingecko-shots/1-chip.png) | ![](coingecko-shots/2-card.png) | ![](coingecko-shots/3-buy.png) | ![](coingecko-shots/4-sign.png) |
 
-**Demo (57 s):** DEMO_LINK
+**Demo (recorded on a Seeker):** https://youtube.com/shorts/CpXNMw1aqpg
 
 ## Install
 
