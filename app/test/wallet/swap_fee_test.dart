@@ -12,7 +12,7 @@ void main() {
     expect(SwapFee.referralAccount, isEmpty);
     expect(SwapFee.params(), isEmpty);
     final uri = Jupiter.orderUri(inputMint: sol, outputMint: bonk, amount: BigInt.from(100000000));
-    expect(uri.queryParameters, {'inputMint': sol, 'outputMint': bonk, 'amount': '100000000'});
+    expect(uri.queryParameters, {'inputMint': sol, 'outputMint': bonk, 'amount': '100000000', 'slippageBps': '150'});
   });
 
   test('a referral account adds referralAccount and a 50 bps referralFee', () {

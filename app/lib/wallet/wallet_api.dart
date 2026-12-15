@@ -164,6 +164,24 @@ abstract final class SwapFee {
   }
 }
 
+/// How far a swap's price may move between the quote and the moment it
+/// lands. Without one, Jupiter's /order answers in "ultra" mode with no room
+/// at all (the minimum out equals the quote), so the few seconds a person
+/// spends reading the wallet's approval screen are enough for its
+/// simulation to say the price moved past the tolerance and the swap would
+/// fail (Arpit, 16 Dec, on the Seeker). With slippageBps it builds the swap
+/// with a real minimum: tight for stablecoins, wider for the long tail.
+abstract final class SwapSlippage {
+  static const _stable = {Sol.usdc, 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'}; // USDC, USDT
+  static const _major = {Sol.wsol, ..._stable};
+
+  static int bps(String inputMint, String outputMint) {
+    if (_stable.contains(inputMint) && _stable.contains(outputMint)) return 30;
+    if (_major.contains(inputMint) && _major.contains(outputMint)) return 50;
+    return 150;
+  }
+}
+
 /// Jupiter, straight from the phone and without a key (about 30 calls a
 /// minute per phone, plenty for one person): tokens, prices and swaps
 /// (Swap API V2: /order builds the transaction, /execute lands it).
@@ -204,6 +222,7 @@ abstract final class Jupiter {
       'inputMint': inputMint,
       'outputMint': outputMint,
       'amount': amount.toString(),
+      'slippageBps': SwapSlippage.bps(inputMint, outputMint).toString(),
       'taker': ?taker,
       ...SwapFee.params(referral),
     },
