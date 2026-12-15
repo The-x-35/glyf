@@ -369,11 +369,23 @@ abstract final class GlyfApi {
 
   /// What the server is enforcing: runs left today, on which plan, out of
   /// how many. The plan card shows this, never the phone's own claim.
+  ///
+  /// Its `ticket` (the plan signed for this phone, server/src/lib/
+  /// planTicket.ts) goes to the keyboards, which check the signature and
+  /// never take a plan from the settings file alone.
   static Future<({int remaining, String plan, int perDay, String period})?> meterStatus() async {
     try {
       final obj = await _getJson('/meter/${await _deviceId()}');
       final remaining = obj['remaining'] as int?;
       if (remaining == null) return null;
+      final ticket = obj['ticket'];
+      if (ticket is String) {
+        final plan = (obj['plan'] as String?) ?? 'free';
+        await GlyfBridge.updateSharedSettings((s) => s
+          ..['planTicket'] = ticket
+          ..['plan'] = plan
+          ..['proUnlocked'] = plan != 'free');
+      }
       return (
         remaining: remaining,
         plan: (obj['plan'] as String?) ?? 'free',

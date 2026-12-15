@@ -359,6 +359,31 @@ object BackendClient {
         }
     }
 
+    /** GET /meter/:deviceId: the plan the server holds for this account and
+     *  its signed ticket (ServerPlan). [done] runs on the pool thread, with
+     *  nulls when the server didn't answer. */
+    fun meter(backendURL: String, deviceId: String, done: (plan: String?, ticket: String?) -> Unit) {
+        pool.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$backendURL/meter/$deviceId").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 8000
+                    signIn()
+                }
+                if (conn.responseCode != 200) { done(null, null); return@execute }
+                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                done(json.optString("plan").ifEmpty { null }, json.optString("ticket").ifEmpty { null })
+            } catch (e: Exception) {
+                android.util.Log.w("GlyfKB", "meter failed: $e")
+                done(null, null)
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
     data class Translation(val detected: String, val target: String, val text: String)
 
     /** POST /translate — detects the language and picks the direction from

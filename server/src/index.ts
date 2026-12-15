@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import { env, assertServerSecrets } from "./env.js";
-import { Guard } from "./lib/guard.js";
+import { Guard, PLAN_REQUIRED, isPaidRoute } from "./lib/guard.js";
 import { protectRoutes } from "./lib/protect.js";
 import { buildLimiter } from "./lib/limiter-factory.js";
 import { defaultKV, type KV } from "./lib/store.js";
@@ -74,6 +74,11 @@ export function buildApp(kv: KV = defaultKV()) {
   // The lock goes on before any route is registered, so nothing added later
   // is open by accident.
   protectRoutes(app, { limits });
+  // Paid tools' routes ask the database for the plan before anything runs.
+  app.addHook("preHandler", async (req, reply) => {
+    if (!env.lockPaidRoutes || !isPaidRoute(req.routeOptions.url)) return;
+    if (!(await guard.paid(req))) return reply.code(402).send(PLAN_REQUIRED);
+  });
   privateAIHooks(app, kv);
   byokHooks(app);
   const library = new GlyfLibrary(kv);

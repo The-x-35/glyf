@@ -164,6 +164,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             else EventParse.busyNote(plan, CalendarText.load(this, plan.start, plan.end))
         }
         super.onCreate()
+        // The server's signed plan, kept in the keyboard's own prefs.
+        val planPrefs = getSharedPreferences("glyf_server_plan", MODE_PRIVATE)
+        ServerPlan.load = { planPrefs.getString("ticket", null) }
+        ServerPlan.save = { t -> planPrefs.edit().putString("ticket", t).apply() }
         // The server turns away anyone without a session; the keyboard reads
         // the app's and sends it with every call.
         com.arpit.glyf.ime.BackendClient.bearer = com.arpit.glyf.SessionStore.token(this)
@@ -581,7 +585,30 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** Whether the plan the app saved (`plan`: free, plus or max) opens tool
      *  or feature [id] (Entitlements; Arpit, 2026-12-13: "move all features
      *  to paid features now"). */
-    private fun allows(id: String): Boolean = Entitlements.allows(settings.optString("plan", "free"), id)
+    /** By the server's plan (ServerPlan), never the settings file's `plan`. */
+    private fun allows(id: String): Boolean = Entitlements.allows(serverPlan(), id)
+
+    private fun serverPlan(): String =
+        ServerPlan.current(settings.optString("deviceId"), settings.optString("planTicket").ifEmpty { null })
+
+    /** Every time the keyboard opens it asks the server which plan this
+     *  account is on; a change shows at once (menu, bound keys, strip). */
+    private fun askServerPlan() {
+        val deviceId = settings.optString("deviceId")
+        if (deviceId.isEmpty()) return
+        BackendClient.meter(settings.optString("backendURL"), deviceId) { plan, ticket ->
+            main.post {
+                val app = settings.optString("planTicket").ifEmpty { null }
+                if (ServerPlan.adopt(plan, ticket, deviceId, app)) planDidChange()
+            }
+        }
+    }
+
+    private fun planDidChange() {
+        if (!::keyboard.isInitialized) return
+        keyboard.bindings = liveBindings()
+        buildToolbar(keyboard.isDark || keyboard.themeBg.isNotEmpty())
+    }
 
     /** The keys held for a glyf (My glyfs). On free a held key still fires:
      *  runBinding opens a free tool or shows what Plus has (2026-12-13). */
@@ -670,6 +697,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         if (!restarting && ::keyboard.isInitialized) { keyboard.capsLock = false; keyboard.shifted = false }
         settings = SettingsStore.load(this)
         settingsStamp = com.arpit.glyf.store.Bridge.file(this, SettingsStore.FILE).lastModified()
+        askServerPlan()
         showPayOutcomeIfFresh()
         val dark = when (settings.optString("appearance", "auto")) {
             "dark" -> true

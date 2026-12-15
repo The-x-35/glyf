@@ -743,24 +743,33 @@ final class BackendClient: NSObject, URLSessionDataDelegate {
 
     // MARK: Meter (§6.16)
 
-    func fetchRemaining(completion: @escaping (Int?) -> Void) {
+    /// Asks the meter: runs left, and the plan the keyboard goes by
+    /// (ServerPlan). `planChanged` runs when that plan moved.
+    func fetchRemaining(planChanged: (() -> Void)? = nil, completion: @escaping (Int?) -> Void) {
         let s = SettingsStore.current
         guard let url = URL(string: "\(s.backendURL)/meter/\(s.deviceId)") else {
             completion(nil); return
         }
         var req = URLRequest(url: url)
         req.glyfSession()   // the meter is per account now, and the gate wants it
-        URLSession.shared.dataTask(with: req) { data, _, _ in
+        URLSession.shared.dataTask(with: req) { data, response, _ in
             var n: Int?
-            if let data,
+            var plan: String?
+            var ticket: String?
+            if let data, (response as? HTTPURLResponse)?.statusCode == 200,
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 n = obj["remaining"] as? Int
                 // Free counts over a week since 14 Oct 2026.
                 if let period = obj["period"] as? String { GlyfCatalog.runsPeriod = period }
+                plan = obj["plan"] as? String
+                ticket = obj["ticket"] as? String
             }
             DispatchQueue.main.async {
                 if let n { GlyfCatalog.cacheRunsRemaining(n) }
+                // The server's plan is the one the keyboard goes by.
+                let changed = ServerPlan.adopt(plan: plan, ticket: ticket, deviceId: s.deviceId)
                 completion(n)
+                if changed { planChanged?() }
             }
         }.resume()
     }

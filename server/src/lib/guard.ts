@@ -31,6 +31,18 @@ export interface GuardDeps {
  *  of just saying no. */
 export const PLAN_REQUIRED = { ok: false, error: "Plus feature", code: "plan_required" } as const;
 
+/** Routes for paid tools only (shared/plans/features.json: search is
+ *  Search/YouTube/Maps, the trade routes are Crypto and Pay). The server
+ *  checks the account's plan itself, so a keyboard changed to skip its own
+ *  check still gets nothing here. Public pages (a payment link's /pay/:id,
+ *  a booking page's /scheduling) and the plan checkout stay open. */
+export const PAID_ROUTES = ["/search", "/flash/", "/uniswap/", "/near/quote", "/near/submit", "/near/earn/"];
+
+export function isPaidRoute(url: string | undefined): boolean {
+  if (!url) return false;
+  return PAID_ROUTES.some(p => p.endsWith("/") ? url.startsWith(p) : url === p || url.startsWith(`${p}/`));
+}
+
 export interface Verdict extends Allowance {
   plan: Plan;
   key: string;
@@ -111,6 +123,14 @@ export class Guard {
     const verdict = await (byokActive() ? allowBurstOnly : allow)(this.deps.limits, `${kind}:${key}`, caps, now);
     const message = verdict.reason === "burst" ? refusal("burst", plan) : usedUp;
     return { ...verdict, plan, key, message };
+  }
+
+  /** Whether the account behind this request is on Plus or Max, by the
+   *  database (a signed-out phone is free). Routes only paid plans reach ask
+   *  this; the phone's own claim is never read. */
+  async paid(req: FastifyRequest): Promise<boolean> {
+    const { plan } = await this.who(req, "");
+    return plan !== "free";
   }
 
   /** What is left today, spending nothing. */

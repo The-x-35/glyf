@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/auth.dart';
@@ -96,6 +98,8 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       _resume = _onboarded ? const {} : state;
       _ready = true;
     });
+    // The server's plan, signed for this phone, reaches the keyboard.
+    unawaited(GlyfApi.meterStatus());
     if (signedIn) {
       Auth.syncProfile();
       Auth.syncPrefs();
@@ -148,6 +152,7 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       // A UPI app installed or removed while Glyf was away.
       UpiApps.refresh();
       if (_onboarded) {
+        unawaited(GlyfApi.meterStatus());
         Billing.sync();
         CryptoPay.resume();
       }

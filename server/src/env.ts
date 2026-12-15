@@ -50,6 +50,9 @@ export const env = {
   freeSuggestionsPerDay: 0,
   /** So do the translate bar's translations, which are paid too (13 Dec). */
   freeTranslationsPerDay: 0,
+  /** Routes only Plus and Max reach (lib/guard.ts PAID_ROUTES) answer free
+   *  with 402 plan_required. Tests about what such a route does turn it off. */
+  lockPaidRoutes: true,
   /** §8.3 fallback chains, most-preferred first, measured 2026-09-26 for
    *  speed and price (docs/BACKEND.md 5.10). Paid OpenRouter models only,
    *  every request denying data collection (requestOptions): no free tier,
