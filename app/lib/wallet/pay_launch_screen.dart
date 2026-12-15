@@ -8,6 +8,17 @@ import 'pay_status_screen.dart';
 import 'wallet_flow.dart';
 import 'wallet_screen.dart';
 
+/// The screen's headline, naming the wallet that will sign: the phone's own
+/// (Mobile Wallet Adapter, the Seeker's wallet) wherever there is one,
+/// Phantom only where there isn't. It said Phantom with Fake Wallet
+/// connected (2026-12-15).
+@visibleForTesting
+String payLaunchTitle({required bool failed, required bool opened, required bool mwaHere}) {
+  final name = WalletFlow.walletNameFor(mwaHere: mwaHere);
+  if (failed) return 'Didn’t reach $name';
+  return opened ? 'Sign in $name' : 'Opening $name…';
+}
+
 /// The flash between the keyboard and Phantom: the keyboard already took
 /// the amount, so this builds the payment and opens Phantom at once.
 /// Only trouble keeps it on screen — no wallet connected, or something the
@@ -118,14 +129,14 @@ class _PayLaunchScreenState extends State<PayLaunchScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Spacer(flex: 2),
-              const Center(child: PhantomMark(size: 64)),
+              Center(
+                child: WalletFlow.mwaHere.value
+                    ? const Icon(Icons.account_balance_wallet_rounded, size: 64, color: Glass.ink)
+                    : const PhantomMark(size: 64),
+              ),
               const SizedBox(height: 20),
               Text(
-                _error != null
-                    ? 'Didn’t reach Phantom'
-                    : _opened
-                        ? 'Sign in Phantom'
-                        : 'Opening Phantom…',
+                payLaunchTitle(failed: _error != null, opened: _opened, mwaHere: WalletFlow.mwaHere.value),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Glass.ink, fontSize: 24, fontWeight: FontWeight.w800),
               ),
@@ -158,7 +169,7 @@ class _PayLaunchScreenState extends State<PayLaunchScreen> {
                 )
               else if (_error != null)
                 PillButton(label: 'Try again', onPressed: _run),
-              // Always a way out, Phantom opened or not.
+              // Always a way out, the wallet opened or not.
               const SizedBox(height: 8),
               TextButton(
                 onPressed: () => Navigator.of(context).maybePop(),
