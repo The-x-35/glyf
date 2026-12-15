@@ -39,6 +39,9 @@ class PayPanelView(
     private val onClose: () -> Unit,
     /** The copy, read on the Paste tap (the IME may read it while shown). */
     private val clipText: () -> String?,
+    /** The shared review account (App Review, hackathon judges): demo funds,
+     *  so Buy reaches the wallet's signature; the app never sends it. */
+    private val demoFunds: Boolean = false,
 ) : FrameLayout(ctx) {
 
     sealed class Intent {
@@ -54,6 +57,15 @@ class PayPanelView(
     companion object {
         const val WSOL = "So11111111111111111111111111111111111111112"
         const val USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+
+        /** The review account's demo funds (Arpit, 2026-12-15: "add fake fund
+         *  and test to the review login account"): 1 SOL and 100 USDC. */
+        val DEMO_FUNDS = listOf(Asset(WSOL, "SOL", 9, 1.0), Asset(USDC, "USDC", 6, 100.0))
+
+        /** The header's balance line; the review account's says it is a demo. */
+        fun balanceLine(usdc: Double, sol: Double, demo: Boolean): String =
+            "$${compact(usdc)} USDC · ◎ ${compact(sol)}" + if (demo) " · demo" else ""
+
         private val pool = Executors.newFixedThreadPool(2)
 
         /** "2,741,737", "13.5T", "0.0821": a figure a panel can hold. */
@@ -728,6 +740,14 @@ class PayPanelView(
 
     private fun loadAssets() {
         val address = walletAddress ?: return
+        if (demoFunds) {
+            // After the panel is built, the way a balance from the network lands.
+            post {
+                balanceKnown = true
+                DEMO_FUNDS.forEach { upsert(it.copy()) }
+            }
+            return
+        }
         rpc("getBalance", JSONArray().put(address).put(JSONObject().put("commitment", "confirmed"))) { result ->
             val lamports = (result as? JSONObject)?.opt("value") as? Number ?: return@rpc
             balanceKnown = true
@@ -921,7 +941,7 @@ class PayPanelView(
         // Balance in the header: "$12.40 USDC · ◎ 0.2".
         val usdcHeld = assets.firstOrNull { it.mint == USDC }?.amount ?: 0.0
         val solHeld = assets.firstOrNull { it.mint == WSOL }?.amount ?: 0.0
-        balance.text = if (connected) "$${compact(usdcHeld)} USDC · ◎ ${compact(solHeld)}" else ""
+        balance.text = if (connected) balanceLine(usdcHeld, solHeld, demoFunds) else ""
 
         // While typing, the amount row doubles as the display and the pad
         // fills the key area; Done is the row itself. Otherwise the

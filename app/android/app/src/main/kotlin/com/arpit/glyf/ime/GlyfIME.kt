@@ -2946,7 +2946,17 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                               ownBooking = settings.optString("bookingLink"), ownWallet = ownWallet,
                               region = region, linkContext = before.takeLast(2048))
         if (freeStrip) {
-            chip = chip.takeIf { it is Smart.Chip.Calc || it is Smart.Chip.Vault || it is Smart.Chip.Details }
+            // A cashtag's price and its CoinGecko chart are free (Arpit,
+            // 2026-12-15, for the CoinGecko track's judges); the rest of the
+            // money chips stay Plus.
+            val ticker = if (allows("cashtags") && tail.contains('$')) Smart.cashtag(tail) else null
+            chip = chip.takeIf { it is Smart.Chip.Calc || it is Smart.Chip.Vault || it is Smart.Chip.Details ||
+                (ticker != null && it is Smart.Chip.Money) }
+            if (chip == null && ticker != null) {
+                val backendURL = settings.optString("backendURL")
+                RatesStore.ensureToken(backendURL, ticker) { updateSuggestions() }
+                RatesStore.ensureFiat(backendURL) { updateSuggestions() }
+            }
             if (chip == null) {
                 cancelSuggestion()
                 if (stripChipKind in smartKinds) hideStripChip()
@@ -6446,6 +6456,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         onToast = { notice(it) },
         onClose = { dismissFeaturePanel() },
         clipText = { com.arpit.glyf.store.ClipboardStore.clipText(this) },
+        demoFunds = settings.optString("signedInWith") == "review",
     )
 
     /** The Pay tool (2026-12-13): in India, UPI | Crypto with UPI first;

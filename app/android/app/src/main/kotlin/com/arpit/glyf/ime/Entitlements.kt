@@ -16,7 +16,7 @@ object Entitlements {
     val FREE_TOOLS = listOf("calculator", "vault", "settings", "ask", "rewrite", "share")
 
     /** What else a free plan keeps (features.json features.free). */
-    val FREE_FEATURES = listOf("typing", "autocorrect", "prediction", "glide", "emoji")
+    val FREE_FEATURES = listOf("typing", "autocorrect", "prediction", "glide", "emoji", "cashtags")
 
     /** Tools behind the paywall (features.json tools.paid), for reference:
      *  [allows] needs only the free lists. */
@@ -24,7 +24,7 @@ object Entitlements {
         "dictation", "glyfs", "pay", "games", "crypto", LinkShortener.TOOL)
 
     /** Features behind the paywall (features.json features.paid). */
-    val PAID_FEATURES = listOf("stripChips", "aiSuggestions", "cashtags", "boundKeys", "themes",
+    val PAID_FEATURES = listOf("stripChips", "aiSuggestions", "boundKeys", "themes",
         "translateBar", "voice")
 
     /** AI runs a week on the free plan (the server enforces it). */

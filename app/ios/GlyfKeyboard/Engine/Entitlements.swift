@@ -8,7 +8,7 @@ import Foundation
 /// which Entitlements.kt and the tests read too; the server caps the AI runs.
 enum Entitlements {
     static let freeTools: Set<String> = ["calculator", "vault", "settings", "ask", "rewrite", "share"]
-    static let freeFeatures: Set<String> = ["typing", "autocorrect", "prediction", "glide", "emoji"]
+    static let freeFeatures: Set<String> = ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"]
 
     /// Whether `plan` may use the tool or feature `id`. Anything not named
     /// free (a tool added later included) is paid.

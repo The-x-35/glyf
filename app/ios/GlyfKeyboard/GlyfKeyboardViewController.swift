@@ -2063,9 +2063,18 @@ final class GlyfKeyboardViewController: UIInputViewController {
             chip = .action(label: LinkShortener.title, query: found.link, intent: "shorten")
         }
         if freeStrip {
+            // A cashtag's price and its CoinGecko chart are free (Arpit,
+            // 2026-12-15, for the CoinGecko track's judges); the rest of the
+            // money chips stay Plus.
+            let ticker = Entitlements.allows("cashtags") && tail.contains("$") ? Smart.cashtag(in: tail) : nil
             if let c = chip, !Self.isShareChip(c),
-               !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]) {
+               !Entitlements.freeChipKinds.contains(Self.chipKind(c).components(separatedBy: ":")[0]),
+               !(ticker != nil && Self.chipKind(c) == "money") {
                 chip = nil
+            }
+            if chip == nil, hasFullAccess, let ticker {
+                RatesStore.shared.ensureToken(ticker) { [weak self] in self?.updateCandidates() }
+                RatesStore.shared.ensureFiat { [weak self] in self?.updateCandidates() }
             }
             cancelSuggestion()
             return present(chip)

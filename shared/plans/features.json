@@ -6,8 +6,8 @@
     "paid": ["search", "style", "translate", "calendar", "tempmail", "clipboard", "gifs", "dictation", "glyfs", "pay", "games", "crypto", "shorten"]
   },
   "features": {
-    "free": ["typing", "autocorrect", "prediction", "glide", "emoji"],
-    "paid": ["stripChips", "aiSuggestions", "cashtags", "boundKeys", "themes", "translateBar", "voice"]
+    "free": ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"],
+    "paid": ["stripChips", "aiSuggestions", "boundKeys", "themes", "translateBar", "voice"]
   },
   "cases": [
     { "plan": "free", "id": "calculator", "allowed": true },
@@ -20,6 +20,7 @@
     { "plan": "free", "id": "crypto", "allowed": false },
     { "plan": "free", "id": "stripChips", "allowed": false },
     { "plan": "free", "id": "emoji", "allowed": true },
+    { "plan": "free", "id": "cashtags", "allowed": true },
     { "plan": null, "id": "pay", "allowed": false },
     { "plan": "plus", "id": "pay", "allowed": true },
     { "plan": "max", "id": "stripChips", "allowed": true },

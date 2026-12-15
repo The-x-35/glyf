@@ -261,6 +261,43 @@ abstract final class WalletFlow {
     }
   }
 
+  /// The shared review account (App Review, hackathon judges: the sign-in
+  /// screen's hidden reviewer door) holds demo funds, not real ones
+  /// (Arpit, 2026-12-15: "add fake fund and test to the review login
+  /// account"): its Buy is signed in the wallet but never sent.
+  static Future<bool> reviewAccount() async =>
+      (await GlyfBridge.sharedSettings())['signedInWith'] == 'review';
+
+  /// What the review account's wallet signs for a Buy: the order, as a memo.
+  @visibleForTesting
+  static String reviewOrder({required String amount, required String payWith, required String token}) =>
+      'Glyf review: buy $token with $amount $payWith';
+
+  /// The review account's Buy: the wallet signs the order over Mobile Wallet
+  /// Adapter; nothing is sent, so nothing can move.
+  static Stream<PayOutcome> _reviewSign(PendingPay pending, String signer) async* {
+    yield PayOutcome(
+        state: PayState.working, title: 'Confirm in your wallet…', detail: pending.summary, kind: pending.kind);
+    try {
+      final tx = Sol.memo(signer: signer, text: pending.summary, blockhash: await SolanaRpc.blockhash());
+      await mwa.sign(tx);
+      Telemetry.log('wallet_review_signed', {});
+      yield await _told(PayOutcome(
+          state: PayState.done, title: 'Signed in your wallet', detail: 'Review account: demo funds, nothing was sent',
+          kind: pending.kind));
+    } on MwaException catch (e) {
+      yield await _told(PayOutcome(
+        state: e.cancelled ? PayState.cancelled : PayState.failed,
+        title: e.cancelled ? 'Cancelled in the wallet' : 'The wallet couldn’t sign it',
+        detail: e.cancelled ? 'Nothing was sent' : e.message,
+        kind: pending.kind,
+      ));
+    } catch (_) {
+      yield await _told(PayOutcome(
+          state: PayState.failed, title: 'The wallet couldn’t sign it', detail: 'Nothing was sent', kind: pending.kind));
+    }
+  }
+
   /// The connected wallet, loaded from disk when the notifier is cold.
   static Future<WalletLink?> _linked() async {
     if (link.value == null) await load();
@@ -285,6 +322,13 @@ abstract final class WalletFlow {
     if (wallet == null) return const PayStart.error('Connect your wallet first');
     final units = Sol.units(amount, payWith.decimals);
     if (units == null) return const PayStart.error('Enter an amount');
+    if (wallet.viaMwa && await reviewAccount()) {
+      return PayStart.progress(_reviewSign(PendingPay(
+        id: _newId(),
+        kind: PayKind.buy,
+        summary: reviewOrder(amount: amount, payWith: payWith.symbol, token: token.symbol),
+      ), wallet.address));
+    }
     try {
       final order = await Jupiter.order(
         inputMint: payWith.mint,

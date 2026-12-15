@@ -153,6 +153,21 @@ abstract final class Sol {
     ],
   );
 
+  /// SPL Memo (v2): a line of text the signer puts on record.
+  static const memoProgram = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+
+  /// A transaction that only carries [text] as a memo, signed by [signer]:
+  /// what the review account's wallet signs in place of a swap it has no
+  /// money for (2026-12-15). Never sent.
+  static Uint8List memo({required String signer, required String text, required String blockhash}) =>
+      compileLegacy(
+        feePayer: signer,
+        blockhash: blockhash,
+        instructions: [
+          Instruction(memoProgram, [AccountMeta(signer, signer: true)], utf8.encode(text)),
+        ],
+      );
+
   /// A token (USDC) from [from] to [to]: opens [to]'s token account when it
   /// doesn't have one (CreateIdempotent does nothing when it exists), then
   /// TransferChecked, so the amount and the decimals are both checked.

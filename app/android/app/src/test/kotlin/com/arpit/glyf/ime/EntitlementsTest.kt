@@ -65,9 +65,17 @@ class EntitlementsTest {
     /** The ids GlyfIME gates the strip, the keys and the bars with are on
      *  the paid list (a typo would lock or open the wrong thing). */
     @Test fun keyboardGatesArePaidFeatures() {
-        for (id in listOf("stripChips", "cashtags", "aiSuggestions", "boundKeys", "voice", "translateBar"))
+        for (id in listOf("stripChips", "aiSuggestions", "boundKeys", "voice", "translateBar"))
             assertTrue(id, id in Entitlements.PAID_FEATURES)
         assertTrue("tempmail" in Entitlements.PAID_TOOLS)
+    }
+
+    /** A cashtag's price and its CoinGecko chart are free (2026-12-15);
+     *  Buy and Sell under it stay Plus with the rest of Pay. */
+    @Test fun cashtagsAreFreePayIsNot() {
+        assertTrue(Entitlements.allows("free", "cashtags"))
+        assertTrue("cashtags" in Entitlements.FREE_FEATURES)
+        assertFalse(Entitlements.allows("free", "pay"))
     }
 
     @Test fun paywallWords() {
