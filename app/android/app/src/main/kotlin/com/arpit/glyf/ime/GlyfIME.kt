@@ -6460,9 +6460,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val keysH = if (keyboard.height > 0) keyboard.height else dp(216)
         keyboard.visibility = View.GONE
         val panel = payPanel(intent)
+        // The keys' height is its floor; it grows when its cards need more.
+        panel.minimumHeight = keysH
         root.addView(panel, root.indexOfChild(keyboard),
             android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, keysH))
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         featurePanel = panel
         // iOS: the strip names it, "✕ [dollarsign.circle] Pay"; a buy by
         // what it buys ("Buy AAPL"), its panel then all cards.

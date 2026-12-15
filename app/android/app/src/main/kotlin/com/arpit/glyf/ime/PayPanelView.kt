@@ -135,6 +135,16 @@ class PayPanelView(
     /** Room for the line under a buy's button (iOS: 236pt and up). */
     private var tall = false
 
+    /** At least the keys' height (the floor the keyboard gives it as its
+     *  minimum height), and taller when the cards and the button need it, so
+     *  Buy is never cut off at the bottom (Arpit, 16 Dec: "the buy button is
+     *  being cut"). The digit pad fills whatever the floor leaves. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        body.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val height = PanelFit.height(floor = minimumHeight, content = body.measuredHeight)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val now = h >= dp(236)
@@ -371,7 +381,9 @@ class PayPanelView(
     /** Amount · the figure · 25% 50% Max · Done, over the pad. */
     private fun buildEditStrip() {
         editStrip.orientation = LinearLayout.HORIZONTAL
-        editStrip.gravity = Gravity.CENTER_VERTICAL
+        // Along the bottom, level with the amount box: centred with a top
+        // margin pushed the pills past the strip's foot (cut off, 16 Dec).
+        editStrip.gravity = Gravity.BOTTOM
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         editKey.textSize = 12.5f
         editKey.typeface = Typeface.DEFAULT_BOLD
@@ -400,7 +412,7 @@ class PayPanelView(
                 setTag(com.arpit.glyf.R.id.qa_id, "pay:pct:$title")
                 setOnClickListener { takePercent(share); requote(); render() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply {
-                leftMargin = dp(6); topMargin = dp(16)
+                leftMargin = dp(6); bottomMargin = dp(3)
             })
         }
         editStrip.addView(label("Done", 14f, true, palette.board).apply {
@@ -410,9 +422,9 @@ class PayPanelView(
             setTag(com.arpit.glyf.R.id.qa_id, "pay:done")
             setOnClickListener { endAmount() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply {
-            leftMargin = dp(8); topMargin = dp(16)
+            leftMargin = dp(8); bottomMargin = dp(2)
         })
-        editStrip.setPadding(dp(4), 0, dp(2), 0)
+        editStrip.setPadding(dp(4), 0, dp(2), dp(2))
         body.addView(editStrip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(58)).apply { topMargin = dp(2) })
     }
@@ -971,4 +983,10 @@ class PayPanelView(
             renderBuy()
         }
     }
+}
+
+/** How tall a panel over the keys is: never shorter than the keys it
+ *  replaces, never shorter than what it holds. */
+object PanelFit {
+    fun height(floor: Int, content: Int): Int = maxOf(floor, content)
 }
