@@ -113,12 +113,18 @@ abstract final class WalletFlow {
   /// The wallet the connect and pay screens name.
   static String get walletName => walletNameFor(mwaHere: mwaHere.value);
 
-  @visibleForTesting
   static String walletNameFor({required bool mwaHere}) => mwaHere ? 'your wallet' : 'Phantom';
 
-  /// Whether the wallet is turned on (Profile › Keyboard › Wallet); off,
-  /// the Wallet card, Send, Buy and pay links stay hidden (2026-10-14).
+  /// Whether the wallet is turned on (Profile › Wallet, its switch at the
+  /// top); off, Send, Buy and pay links stay hidden (2026-10-14), and the
+  /// keyboard's Buy opens Profile › Wallet to turn it on.
   static final enabled = ValueNotifier<bool>(false);
+
+  /// The switch: the keyboards read `walletEnabled` from shared settings.
+  static Future<void> setEnabled(bool on) async {
+    enabled.value = on;
+    await GlyfBridge.updateSharedSettings((s) => s..['walletEnabled'] = on);
+  }
 
   static Future<void> loadEnabled() async {
     enabled.value = (await GlyfBridge.sharedSettings())['walletEnabled'] == true;

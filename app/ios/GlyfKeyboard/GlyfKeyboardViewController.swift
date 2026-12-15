@@ -749,14 +749,19 @@ final class GlyfKeyboardViewController: UIInputViewController {
         AppGroupStore.writeKeyboardPing(
             appearance: Self.appearances, footprintMB: mb, hasFullAccess: hasFullAccess)
         ClipboardStore.fullAccessHint = hasFullAccess && !isSecureField
-        if hasFullAccess, !isSecureField {
-            // Nothing reads the pasteboard here on purpose: a read the person
-            // did not ask for raises Apple's "Allow Paste" alert every single
-            // time. The copied-text strip offers a Paste button instead (a
-            // system UIPasteControl, no alert), and that is what fills
-            // history. The Clipboard screen reads too, since opening it is
-            // the ask.
-            BackendClient.shared.fetchRemaining { [weak self] n in
+        // Nothing reads the pasteboard here on purpose: a read the person
+        // did not ask for raises Apple's "Allow Paste" alert every single
+        // time. The copied-text strip offers a Paste button instead (a
+        // system UIPasteControl, no alert), and that is what fills history.
+        // The Clipboard screen reads too, since opening it is the ask.
+        // Every time the keyboard opens it asks the server which plan this
+        // account is on; that, never the settings file, unlocks paid tools.
+        // Without Full Access iOS gives it no network: a ticket the server
+        // signed earlier still counts, else free.
+        if hasFullAccess {
+            BackendClient.shared.fetchRemaining(planChanged: { [weak self] in
+                self?.planDidChange()
+            }) { [weak self] n in
                 self?.toolbar.setRunsRemaining(n)
             }
         }
@@ -768,6 +773,15 @@ final class GlyfKeyboardViewController: UIInputViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.deliverPendingResult()
         }
+    }
+
+    /// The server's plan moved while the keyboard was up: what it shows
+    /// follows (locked menu rows, bound keys, the strip).
+    private func planDidChange() {
+        keyboardView.refreshBindings()
+        toolbar.reloadItems()
+        if case .locked = surface { setSurface(.none, animated: false) }
+        _ = updateSmartChip()
     }
 
     override func viewWillLayoutSubviews() {

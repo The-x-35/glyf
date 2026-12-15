@@ -60,8 +60,14 @@ struct GlyfSettings: Codable, Equatable {
     /// §6.16 — set by the app after a (locally validated) purchase.
     /// Legacy boolean; superseded by `plan` (kept for old files).
     var proUnlocked: Bool? = false
-    /// §6.16 plans: "free" | "plus" ($2) | "max" ($5).
+    /// §6.16 plans: "free" | "plus" ($2) | "max" ($5). What the app last
+    /// heard, for its own screens; the keyboard never unlocks anything by it
+    /// (Entitlements goes by ServerPlan).
     var plan: String? = "free"
+    /// The plan as the server signed it for this phone (GET /meter's
+    /// `ticket`), handed over by the app. The keyboard checks the signature
+    /// itself, so writing a ticket here by hand gets nothing.
+    var planTicket: String?
     /// The currency the strip converts money into ("INR", "USD", …), or
     /// "auto" to follow where the phone is. The person picks it in the app.
     var moneyCurrency: String? = "auto"

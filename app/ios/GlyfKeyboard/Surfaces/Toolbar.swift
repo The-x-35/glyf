@@ -147,7 +147,7 @@ final class GlyfToolbar: UIView {
         }
     }
 
-    /// The wallet turned on in the app (Profile › Keyboard › Wallet).
+    /// The wallet turned on in the app (Profile › Wallet).
     static var walletOn: Bool { SettingsStore.current.walletEnabled == true }
 
     private(set) var showingCandidates = false

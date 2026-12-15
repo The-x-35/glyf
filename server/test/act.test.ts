@@ -1,5 +1,5 @@
 import { signedInApp } from "./helpers.js";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { env } from "../src/env.js";
 import { aroundPlace, checkPlan, dropPlaceholders, dropSelfTalk, hasPlaceholder, keepsExact, keepsNumbers, listInsert, looksLikeRewrite,
   mathQuestion, needsTidy, parsePlan, parseRewriteOptions, placeInsert, placeName, planByRules, priceAsked, rewriteStyles, rewriteTarget,
@@ -387,6 +387,10 @@ describe("POST /act", () => {
   });
 
   it("serves static maps only for real coordinates, and only with a key", async () => {
+    // What the route does; the plan lock on it is planticket.test.ts's.
+    const locked = env.lockPaidRoutes;
+    env.lockPaidRoutes = false;
+    onTestFinished(() => { env.lockPaidRoutes = locked; });
     const app = signedInApp();
     const saved = process.env.GEOAPIFY_KEY;
     delete process.env.GEOAPIFY_KEY;

@@ -8,7 +8,8 @@ package com.arpit.glyf.ime
  * rest. The lists are shared/plans/features.json's, which EntitlementsTest
  * checks them against, as the iPhone's Entitlements.swift is; an id that
  * is on neither list is paid, so a new tool is never free by accident.
- * Pure, so the keyboard asks it with `settings.optString("plan", "free")`.
+ * Pure: the keyboard passes the plan the server gave it (ServerPlan), never
+ * the settings file's `plan`.
  */
 object Entitlements {
 

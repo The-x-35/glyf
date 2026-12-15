@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/auth.dart';
@@ -96,6 +98,8 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       _resume = _onboarded ? const {} : state;
       _ready = true;
     });
+    // The server's plan, signed for this phone, reaches the keyboard.
+    unawaited(GlyfApi.meterStatus());
     if (signedIn) {
       Auth.syncProfile();
       Auth.syncPrefs();
@@ -148,6 +152,7 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       // A UPI app installed or removed while Glyf was away.
       UpiApps.refresh();
       if (_onboarded) {
+        unawaited(GlyfApi.meterStatus());
         Billing.sync();
         CryptoPay.resume();
       }
@@ -214,8 +219,9 @@ class _GlyfAppState extends State<GlyfApp> with WidgetsBindingObserver {
       await WalletFlow.loadEnabled();
       switch (walletLinkTarget(enabled: WalletFlow.enabled.value, to: to)) {
         case WalletLinkTarget.turnOn:
-          // Buy or Sell with the wallet off: the switch that turns it on.
-          _push('keyboard', (_) => const KeyboardScreen(walletFirst: true), replace: false);
+          // Buy or Sell with the wallet off: Profile › Wallet, whose switch
+          // turns it on (Arpit, 15 Dec: "open ... on the wallet side").
+          _push('wallet', (_) => const WalletScreen(), replace: false);
           return;
         case WalletLinkTarget.wallet:
           // The strip's Pay tool, with nobody to pay yet: the wallet itself.
