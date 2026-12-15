@@ -600,7 +600,7 @@ class PayPanelView(
         payToken.setTextColor(palette.ink)
         payHeld.text = when {
             !connected -> ""
-            balanceKnown -> "${glyph(paying)}${compact(paying.amount)}"
+            balanceKnown -> "${glyph(paying)}${compact(paying.amount)}" + if (demoFunds) " demo" else ""
             else -> "…"
         }
         getToken.text = buy.symbol
