@@ -16,9 +16,9 @@ WhatsApp and X on their phones. Today that means leaving the chat, opening a
 tracker, then a wallet. Glyf puts the price, the chart and the trade where the
 cashtag was typed.
 
-| Cashtag → price chip | CoinGecko card | Buy | Wallet signs (MWA) | Done |
-|---|---|---|---|---|
-| ![](coingecko-shots/1-chip.png) | ![](coingecko-shots/2-card.png) | ![](coingecko-shots/3-buy.png) | ![](coingecko-shots/4-sign.png) | ![](coingecko-shots/5-signed.png) |
+| Cashtag → price chip | CoinGecko card | Buy | Wallet signs (MWA) |
+|---|---|---|---|
+| ![](coingecko-shots/1-chip.png) | ![](coingecko-shots/2-card.png) | ![](coingecko-shots/3-buy.png) | ![](coingecko-shots/4-sign.png) |
 
 **Demo (57 s):** DEMO_LINK
 
