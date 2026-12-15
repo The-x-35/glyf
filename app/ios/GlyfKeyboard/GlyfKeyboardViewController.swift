@@ -287,6 +287,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // Paying is a panel over the keys; typing the amount collapses it
         // to a strip with the digits below, like a New Event title.
         case .pay where pay?.editingAmount == true: return base + PaySurface.editStripHeight
+        // Buy's cards and button get room to breathe instead of squeezing
+        // into the keys' 216pt (Arpit, 16 Dec: "the buy button is being cut",
+        // "take more space in the keyboard").
+        case .pay: return base + PaySurface.extraHeight
         // A trade value or a token search being typed: a strip over the keys.
         case .trade where trade?.editStripHeight != nil: return base + (trade?.editStripHeight ?? 0)
         case .upi where upi?.editStripHeight != nil: return base + (upi?.editStripHeight ?? 0)
@@ -295,7 +299,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // emoji search.
         case .connector where calendarView?.editingTitle == true:
             return base + EventComposer.editStripHeight
-        case .shell, .connector, .act, .clipboard, .games, .pay, .trade, .pot, .market, .locked, .upi: return base
+        case .shell, .connector, .act, .clipboard, .games, .trade, .pot, .market, .locked, .upi: return base
         // Five rows of keys under the sum: a little taller than the letters.
         case .calculator: return base + CalculatorSurface.extraHeight
         case .upi: return base + UpiPaySurface.extraHeight

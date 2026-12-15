@@ -42,6 +42,9 @@ final class PaySurface: UIView {
     static let usdc = Asset(mint: usdcMint, symbol: "USDC", decimals: 6, amount: 0)
 
     /// The strip over the keys while the amount is typed.
+    /// Height the panel adds over the keys' own, so its cards, the route
+    /// line and the button never squeeze (16 Dec 2026).
+    static let extraHeight: CGFloat = 30
     static let editStripHeight: CGFloat = 64
 
     weak var delegate: PaySurfaceDelegate?
