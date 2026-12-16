@@ -15,8 +15,9 @@ final class VoiceLetters: UIView {
     /// Where the river runs, in this view's coordinates.
     var band: CGRect = .zero { didSet { if band.width != oldValue.width { seed() } } }
     var ink: UIColor = .label { didSet { attrCache.removeAll() } }
-    /// Every rising letter has reached its place.
-    var onLanded: (() -> Void)?
+    /// Letters have reached their places: the text may show everything
+    /// before this UTF-16 offset.
+    var onLanded: ((Int) -> Void)?
 
     static let anyGlyph = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@$%&*+=?!/<>")
     /// Characters by how much ink they carry, light to heavy.
@@ -25,7 +26,7 @@ final class VoiceLetters: UIView {
     private struct Glyph { var x: CGFloat; let yo: CGFloat; let lane: Int; var ch: Character; let size: CGFloat }
     private struct Spark { var x, y: CGFloat; let vx, vy: CGFloat; var age: CGFloat; let life: CGFloat; let ch: Character }
     private struct Rise {
-        let ch: String; let x0, x1, y1: CGFloat; let start, dur: CFTimeInterval
+        let key: Int; let ch: String; let x0: CGFloat; var x1, y1: CGFloat; let start, dur: CFTimeInterval
         let bend: CGFloat; let size: CGFloat; var y0: CGFloat?; var trailAt: CFTimeInterval
     }
     private struct Smoke { var x, y, age: CGFloat; let life: CGFloat; let ch: Character }
@@ -38,7 +39,6 @@ final class VoiceLetters: UIView {
     private var clock: CFTimeInterval = 0
     private var lastTick: CFTimeInterval = 0
     private var link: CADisplayLink?
-    private var pendingLanding = false
     private var attrCache: [String: [NSAttributedString.Key: Any]] = [:]
     private var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
 
@@ -63,22 +63,30 @@ final class VoiceLetters: UIView {
 
     // MARK: Rising letters
 
-    /// The real letters of new words, each with where it lands (its glyph's
-    /// box in this view) and the size it lands at.
-    func rise(_ letters: [(String, CGRect)], size: CGFloat) {
+    /// The real letters of new words: each with its UTF-16 offset in the
+    /// text (key), and where it is drawn once landed (top-left, this view).
+    func rise(_ letters: [(key: Int, ch: String, at: CGPoint)], size: CGFloat) {
         guard !letters.isEmpty, band.width > 0 else { return }
         let now = clock
-        for (i, (ch, r)) in letters.enumerated() {
-            let x0 = min(band.maxX - 18, max(band.minX + 18, r.minX + .random(in: -14...14)))
-            rises.append(Rise(ch: ch, x0: x0, x1: r.minX, y1: r.minY, start: now + Double(i) * 0.055,
+        for (i, l) in letters.enumerated() {
+            let x0 = min(band.maxX - 18, max(band.minX + 18, l.at.x + .random(in: -14...14)))
+            rises.append(Rise(key: l.key, ch: l.ch, x0: x0, x1: l.at.x, y1: l.at.y, start: now + Double(i) * 0.055,
                               dur: .random(in: 0.7...0.9), bend: .random(in: -18...18), size: size,
                               y0: nil, trailAt: 0))
         }
-        pendingLanding = true
+        rises.sort { $0.key < $1.key }
         running(window != nil)
     }
 
-    /// The panel shows the landed letters itself now.
+    /// The text moved (it scrolled up, or the words re-wrapped): letters in
+    /// flight head for their new places.
+    func retarget(_ places: [Int: CGPoint]) {
+        for i in rises.indices { if let p = places[rises[i].key] { rises[i].x1 = p.x; rises[i].y1 = p.y } }
+    }
+
+    /// The recognizer changed its last words: their letters in flight go.
+    func drop(from key: Int) { rises.removeAll { $0.key >= key } }
+
     func clearRises() { rises.removeAll() }
 
     // MARK: Running
@@ -126,10 +134,11 @@ final class VoiceLetters: UIView {
         return sin(.pi * min(1, max(0, (x - band.minX) / band.width)))
     }
 
-    /// The river's centre line for a current, at x.
+    /// The river's centre line for a current, at x. Its swing and thickness
+    /// scale with the band so every character stays inside it.
     private func centre(_ x: CGFloat, lane: Int) -> CGFloat {
         let sp: [CGFloat] = [1.9, 2.6, 3.4], ph: [CGFloat] = [0, 1.7, 3.1]
-        let k = max(0.6, band.height / 44)
+        let k = max(0.5, band.height / 88)
         return band.midY + sin(x * 0.034 - CGFloat(clock) * sp[lane] + ph[lane]) * (3 + 17 * lvl) * k * env(x)
     }
 
@@ -156,17 +165,15 @@ final class VoiceLetters: UIView {
         for i in smoke.indices { smoke[i].age += dt; smoke[i].y += 14 * dt }
         smoke.removeAll { $0.age >= $0.life }
 
-        var allIn = true
         for i in rises.indices {
             let r = rises[i]
-            guard clock >= r.start else { allIn = false; continue }
+            guard clock >= r.start else { continue }
             if rises[i].y0 == nil {
-                let k = max(0.6, band.height / 44)
+                let k = max(0.5, band.height / 88)
                 rises[i].y0 = centre(r.x0, lane: 1) - (4 + 10 * lvl) * k - r.size
             }
             let q = min(1, (clock - r.start) / r.dur)
             if q < 1 {
-                allIn = false
                 if clock >= r.trailAt, !reduced {
                     let p = position(rises[i], q: CGFloat(q))
                     smoke.append(Smoke(x: p.x + .random(in: -3...3), y: p.y + r.size * 0.8 + .random(in: 2...8),
@@ -175,9 +182,16 @@ final class VoiceLetters: UIView {
                 }
             }
         }
-        if pendingLanding, allIn, !rises.isEmpty {
-            pendingLanding = false
-            onLanded?()
+        // Hand the landed letters to the text, in order: a letter is shown
+        // there once it and every letter before it have arrived.
+        var reached: Int?
+        for r in rises {
+            guard clock >= r.start + r.dur else { break }
+            reached = r.key + r.ch.utf16.count
+        }
+        if let reached {
+            rises.removeAll { $0.key < reached }
+            onLanded?(reached)
         }
     }
 
@@ -208,7 +222,7 @@ final class VoiceLetters: UIView {
 
     override func draw(_ rect: CGRect) {
         guard band.width > 0 else { return }
-        let k = max(0.6, band.height / 44)
+        let k = max(0.5, band.height / 88)
         for g in cloud {
             let thick = (7 + 18 * lvl) * k
             let y = centre(g.x, lane: g.lane) + g.yo * thick * env(g.x) + CGFloat(g.lane - 1) * 5 * lvl * k

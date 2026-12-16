@@ -52,7 +52,7 @@ final class VoicePanel: UIView {
     /// The words on screen, and when the newest of them arrived.
     private var shownText = ""
     private var freshFrom = 0
-    /// Characters already shown in the text, and already sent rising.
+    /// UTF-16 offsets: shown in the text up to here, sent rising up to here.
     private var landedUpTo = 0
     private var risenUpTo = 0
     private var settleWork: DispatchWorkItem?
@@ -121,11 +121,12 @@ final class VoicePanel: UIView {
         for v in [textClip, ribbon, status, closeButton, pill, doneButton] as [UIView] {
             contents.addSubview(v)
         }
-        ribbon.onLanded = { [weak self] in
+        ribbon.onLanded = { [weak self] upTo in
             guard let self else { return }
-            self.landedUpTo = self.shownText.count
+            let next = min(self.shownText.utf16.count, max(self.landedUpTo, upTo))
+            guard next != self.landedUpTo else { return }
+            self.landedUpTo = next
             self.renderText(animatedFresh: false)
-            self.ribbon.clearRises()
         }
         applyPalette()
         show(.opening)
@@ -243,10 +244,11 @@ final class VoicePanel: UIView {
             status.text = "Opening Glyf…"
         case .listening(let w):
             words = w
-            status.text = "Listening…"
+            // The moving river says it is listening (Arpit, 16 Dec).
+            status.text = ""
         case .finishing(let w):
             words = w
-            status.text = w.isEmpty ? "Listening…" : ""
+            status.text = ""
         case .polishing(let w):
             words = w
             status.text = "Polishing…"
@@ -292,25 +294,30 @@ final class VoicePanel: UIView {
         let common = zip(shownText, text).prefix(while: { $0 == $1 }).count
         freshFrom = common
         shownText = text
-        landedUpTo = min(landedUpTo, text.count)
-        risenUpTo = min(risenUpTo, text.count)
+        let total = text.utf16.count
+        let common16 = String(text.prefix(common)).utf16.count
+        landedUpTo = min(landedUpTo, common16)
+        risenUpTo = min(risenUpTo, common16)
         guard !Glass.reduceMotion, ribbon.band.width > 0, case .listening = mode else {
-            landedUpTo = text.count; risenUpTo = text.count
+            landedUpTo = total; risenUpTo = total
             ribbon.clearRises()
             renderText(animatedFresh: true)
             return
         }
         // The real letters rise out of the river and land in the sentence;
-        // until they do, their place in the text stays empty.
-        let from = max(common, risenUpTo)
+        // until each lands its place in the text stays empty.
+        ribbon.drop(from: risenUpTo)
         renderText(animatedFresh: false)
-        if from < text.count { ribbon.rise(letterBoxes(from: from), size: textSize) }
-        risenUpTo = text.count
+        let places = letterPlaces(from: landedUpTo)
+        ribbon.retarget(Dictionary(places.map { ($0.key, $0.at) }, uniquingKeysWith: { a, _ in a }))
+        ribbon.rise(places.filter { $0.key >= risenUpTo }, size: textSize)
+        risenUpTo = total
     }
 
-    /// Each new character's box in the river's view, for it to land in.
-    private func letterBoxes(from start: Int) -> [(String, CGRect)] {
-        guard let attr = textLabel.attributedText, attr.length > 0 else { return [] }
+    /// Where each character from a UTF-16 offset on is drawn in the text,
+    /// as the river's view sees it: the same top-left the label draws it at.
+    private func letterPlaces(from start: Int) -> [(key: Int, ch: String, at: CGPoint)] {
+        guard let attr = textLabel.attributedText, attr.length > start else { return [] }
         let storage = NSTextStorage(attributedString: attr)
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: CGSize(width: textLabel.bounds.width, height: .greatestFiniteMagnitude))
@@ -320,19 +327,18 @@ final class VoicePanel: UIView {
         manager.ensureLayout(for: container)
         let font = UIFont.systemFont(ofSize: textSize, weight: .medium)
         let ns = attr.string as NSString
-        let from16 = String(shownText.prefix(start)).utf16.count
-        var out: [(String, CGRect)] = []
-        var i = from16
+        var out: [(key: Int, ch: String, at: CGPoint)] = []
+        var i = start
         while i < ns.length {
             let r = ns.rangeOfComposedCharacterSequence(at: i)
             let ch = ns.substring(with: r)
             i = r.location + r.length
             if ch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-            let glyphs = manager.glyphRange(forCharacterRange: r, actualCharacterRange: nil)
-            var box = manager.boundingRect(forGlyphRange: glyphs, in: container)
-            // The line is taller than the font: its text sits on the line's foot.
-            box.origin.y += max(0, box.height - font.lineHeight)
-            out.append((ch, textLabel.convert(box, to: ribbon)))
+            let g = manager.glyphIndexForCharacter(at: r.location)
+            let line = manager.lineFragmentRect(forGlyphAt: g, effectiveRange: nil)
+            let loc = manager.location(forGlyphAt: g)
+            let topLeft = CGPoint(x: line.minX + loc.x, y: line.minY + loc.y - font.ascender)
+            out.append((r.location, ch, textLabel.convert(topLeft, to: ribbon)))
         }
         return out
     }
@@ -347,9 +353,10 @@ final class VoicePanel: UIView {
             .font: font, .foregroundColor: Glass.textPrimary, .paragraphStyle: para,
         ])
         // Letters still rising stay clear here: the river draws them.
-        if landedUpTo < shownText.count {
-            let start = shownText.index(shownText.startIndex, offsetBy: landedUpTo)
-            s.addAttribute(.foregroundColor, value: UIColor.clear, range: NSRange(start..., in: shownText))
+        let total16 = shownText.utf16.count
+        if landedUpTo < total16 {
+            s.addAttribute(.foregroundColor, value: UIColor.clear,
+                           range: NSRange(location: landedUpTo, length: total16 - landedUpTo))
         }
         if animatedFresh, freshFrom < shownText.count, !Glass.reduceMotion {
             let start = shownText.index(shownText.startIndex, offsetBy: freshFrom)
@@ -442,19 +449,22 @@ final class VoicePanel: UIView {
 
         let below = row.maxY
         if hasWords {
-            let ribbonH: CGFloat = h < 230 ? 28 : 40
+            let ribbonH: CGFloat = h < 230 ? 44 : 56
             let statusH: CGFloat = 18
             status.font = .systemFont(ofSize: 13, weight: .medium)
-            status.frame = CGRect(x: 20, y: h - statusH - 6, width: w - 40, height: statusH)
-            let band = CGRect(x: 0, y: status.frame.minY - ribbonH - 2, width: w, height: ribbonH)
+            status.frame = CGRect(x: 20, y: h - statusH - 4, width: w - 40, height: statusH)
+            let band = CGRect(x: 0, y: status.frame.minY - ribbonH, width: w, height: ribbonH)
             ribbon.frame = bounds
             ribbon.band = band
-            // Whole lines only, the newest sitting on the river: a line is
-            // never cut in half under the top row.
-            let room = max(0, band.minY - below - 10)
-            let lines = max(1, floor(room / textLine))
+            // The words start right under the buttons, whole lines only, and
+            // stop clear of the river (the river stays inside its band).
+            let top = below + 4
+            let room = max(0, band.minY - 6 - top)
+            // Three lines at most, then the words scroll up: a fourth sat
+            // too close to the river (Arpit, 16 Dec).
+            let lines = min(3, max(1, floor(room / textLine)))
             let clipH = lines * textLine
-            textClip.frame = CGRect(x: 22, y: band.minY - 4 - clipH, width: w - 44, height: clipH)
+            textClip.frame = CGRect(x: 22, y: top, width: w - 44, height: clipH)
             textClip.alpha = 1
         } else {
             let space = h - below
@@ -474,12 +484,14 @@ final class VoicePanel: UIView {
         if let menu { layoutMenu(menu) }
     }
 
-    /// The newest line sits at the bottom; older ones rise and fade at the top.
+    /// Words start at the top left; once they fill the room they scroll up,
+    /// the newest line at the bottom and older ones fading at the top
+    /// (Arpit, 16 Dec: "the text should start at the left top ... scroll up").
     private func layoutText() {
         let box = textClip.bounds
         guard box.width > 0 else { return }
         let need = ceil(textLabel.sizeThatFits(CGSize(width: box.width, height: .greatestFiniteMagnitude)).height)
-        textLabel.frame = CGRect(x: 0, y: box.height - need, width: box.width, height: need)
+        textLabel.frame = CGRect(x: 0, y: min(0, box.height - need), width: box.width, height: need)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         textFade.frame = box
