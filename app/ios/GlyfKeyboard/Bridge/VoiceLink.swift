@@ -732,17 +732,40 @@ enum SpeechCarry {
     /// than before (the earlier words were dropped from the transcript), or
     /// what it says no longer begins with what it said a moment ago.
     static func restarted(previous: String, previousStart: TimeInterval?, next: String, nextStart: TimeInterval?) -> Bool {
-        let prev = previous.trimmingCharacters(in: .whitespaces)
-        guard !prev.isEmpty else { return false }
-        if let a = previousStart, let b = nextStart, b > a + 0.5 { return true }
-        let firstWord = { (s: String) in s.split(separator: " ").first.map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? "" }
-        return next.count + 3 < prev.count && firstWord(next) != firstWord(prev)
+        let p = words(previous), n = words(next)
+        guard !p.isEmpty, !n.isEmpty else { return false }
+        // Still the same stretch, growing or revised: it begins the way the
+        // last one did. A first-word time that only settled (partial results
+        // report 0 at first) is not a restart; counting it as one kept the
+        // old words AND the new ones ("Hello Hello how", Arpit, 16 Dec).
+        let head = min(2, p.count, n.count)
+        if Array(p.prefix(head)) == Array(n.prefix(head)) { return false }
+        if let a = previousStart, let b = nextStart, a > 0, b > a + 0.5 { return true }
+        return next.count + 3 < previous.trimmingCharacters(in: .whitespaces).count && n.first != p.first
     }
 
+    /// The words before a pause, then the new ones, without saying twice
+    /// what both pieces hold where they meet ("how are you" + "you, meet").
     static func join(_ a: String, _ b: String) -> String {
         let a = a.trimmingCharacters(in: .whitespaces), b = b.trimmingCharacters(in: .whitespaces)
         if a.isEmpty { return b }
         if b.isEmpty { return a }
-        return a + " " + b
+        let aw = words(a), bTokens = b.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        let bw = bTokens.map(norm)
+        var cut = 0
+        for k in stride(from: min(aw.count, bw.count, 8), through: 1, by: -1)
+        where Array(aw.suffix(k)) == Array(bw.prefix(k)) && (k > 1 || bw[0].count > 1) {
+            cut = k; break
+        }
+        if cut == bTokens.count { return a }
+        return a + " " + bTokens.dropFirst(cut).joined(separator: " ")
+    }
+
+    private static func norm(_ w: Substring) -> String { norm(String(w)) }
+    private static func norm(_ w: String) -> String {
+        w.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.symbols))
+    }
+    private static func words(_ s: String) -> [String] {
+        s.split(separator: " ", omittingEmptySubsequences: true).map(norm).filter { !$0.isEmpty }
     }
 }

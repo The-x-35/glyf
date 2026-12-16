@@ -2174,6 +2174,21 @@ final class SpeechCarryTests: XCTestCase {
         // A correction that shortens the same opening words is no restart.
         XCTAssertFalse(SpeechCarry.restarted(previous: "Hello how are you doing", previousStart: 0.2, next: "Hello how are", nextStart: 0.2))
     }
+
+    /// Words said once show once (Arpit, 16 Dec: "some words are being recorded twice").
+    func testNoWordTwice() {
+        // Partial results report the first word at 0 until it settles: a
+        // later time for the same opening is no restart.
+        XCTAssertFalse(SpeechCarry.restarted(previous: "Hello", previousStart: 0, next: "Hello how", nextStart: 0.8))
+        XCTAssertFalse(SpeechCarry.restarted(previous: "We make", previousStart: 0, next: "Let me make a", nextStart: 0.6))
+        // Where two pieces meet, what both hold is said once.
+        XCTAssertEqual(SpeechCarry.join("Hello", "Hello how are you"), "Hello how are you")
+        XCTAssertEqual(SpeechCarry.join("Hello, how are you", "you, meet me at 5"), "Hello, how are you meet me at 5")
+        XCTAssertEqual(SpeechCarry.join("I think so", "think so too"), "I think so too")
+        XCTAssertEqual(SpeechCarry.join("Hello, how are you", "how are you"), "Hello, how are you")
+        // "a" and "I" alone at the seam stay (they are often said again).
+        XCTAssertEqual(SpeechCarry.join("I want a", "a coffee"), "I want a a coffee")
+    }
 }
 
 final class SearchKeysTests: XCTestCase {

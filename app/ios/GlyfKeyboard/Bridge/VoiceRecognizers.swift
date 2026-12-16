@@ -286,12 +286,9 @@ final class AnalyzerRecognizer: VoiceRecognizer {
         }
     }
 
-    private static func join(_ a: String, _ b: String) -> String {
-        let a = a.trimmingCharacters(in: .whitespaces), b = b.trimmingCharacters(in: .whitespaces)
-        if a.isEmpty { return b }
-        if b.isEmpty { return a }
-        return a + " " + b
-    }
+    /// Finished words, then the ones still forming, never repeating what
+    /// both hold where they meet.
+    private static func join(_ a: String, _ b: String) -> String { SpeechCarry.join(a, b) }
 
     override func append(_ buffer: AVAudioPCMBuffer) {
         guard let converted = convert(buffer) else { return }

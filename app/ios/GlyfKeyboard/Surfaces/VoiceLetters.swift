@@ -37,6 +37,8 @@ final class VoiceLetters: UIView {
     private var cloud: [Glyph] = []
     private var sparks: [Spark] = []
     private var rises: [Rise] = []
+    /// The next letter leaves no earlier than this, so letters keep their order.
+    private var nextStart: CFTimeInterval = 0
     private var smoke: [Smoke] = []
     private var lvl: CGFloat = 0.06
     private var clock: CFTimeInterval = 0
@@ -70,14 +72,17 @@ final class VoiceLetters: UIView {
     /// text (key), and where it is drawn once landed (top-left, this view).
     func rise(_ letters: [(key: Int, ch: String, at: CGPoint)], size: CGFloat) {
         guard !letters.isEmpty, band.width > 0 else { return }
-        let now = clock
-        for (i, l) in letters.enumerated() {
-            let x0 = min(band.maxX - 18, max(band.minX + 18, l.at.x + .random(in: -14...14)))
+        // In reading order, each straight up from under its own place and
+        // all at one quick pace, so a word reads as it arrives (Arpit, 16 Dec:
+        // "letters should not be scrambled ... sent in the order they are").
+        var at = max(clock, nextStart)
+        for l in letters.sorted(by: { $0.key < $1.key }) {
+            let x0 = min(band.maxX - 12, max(band.minX + 12, l.at.x))
             rises.append(Rise(key: l.key, ch: l.ch, x0: x0, x1: l.at.x, y1: l.at.y, tx: l.at.x, ty: l.at.y,
-                              start: now + Double(i) * 0.055,
-                              dur: .random(in: 0.7...0.9), bend: .random(in: -18...18), size: size,
-                              y0: nil, trailAt: 0))
+                              start: at, dur: 0.42, bend: 0, size: size, y0: nil, trailAt: 0))
+            at += 0.022
         }
+        nextStart = at
         rises.sort { $0.key < $1.key }
         running(window != nil)
     }
