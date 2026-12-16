@@ -2,8 +2,8 @@
   "about": "Free vs paid, decided by Arpit 2026-12-13 ('move all features to paid features now'). Both keyboards (Entitlements.swift / Entitlements.kt) and the app read the same rules; KeyboardEntitlementTests and EntitlementsTest run this file. A plan of 'plus' or 'max' unlocks everything; 'free' (or unknown) unlocks only the free list. AI runs are capped by the server: free gets 10 a week.",
   "freeRunsPerWeek": 10,
   "tools": {
-    "free": ["calculator", "vault", "settings", "ask", "rewrite", "share"],
-    "paid": ["search", "style", "translate", "calendar", "tempmail", "clipboard", "gifs", "dictation", "glyfs", "pay", "games", "crypto", "shorten"]
+    "free": ["calculator", "vault", "settings", "ask", "rewrite", "share", "clipboard"],
+    "paid": ["search", "style", "translate", "calendar", "tempmail", "gifs", "dictation", "glyfs", "pay", "games", "crypto", "shorten"]
   },
   "features": {
     "free": ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"],
@@ -14,6 +14,7 @@
     { "plan": "free", "id": "vault", "allowed": true },
     { "plan": "free", "id": "ask", "allowed": true },
     { "plan": "free", "id": "share", "allowed": true },
+    { "plan": "free", "id": "clipboard", "allowed": true },
     { "plan": "free", "id": "shorten", "allowed": false },
     { "plan": "plus", "id": "shorten", "allowed": true },
     { "plan": "free", "id": "search", "allowed": false },

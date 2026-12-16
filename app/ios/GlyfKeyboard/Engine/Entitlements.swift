@@ -8,7 +8,8 @@ import Foundation
 /// Plus and Max unlock everything. The lists are shared/plans/features.json,
 /// which Entitlements.kt and the tests read too; the server caps the AI runs.
 enum Entitlements {
-    static let freeTools: Set<String> = ["calculator", "vault", "settings", "ask", "rewrite", "share"]
+    /// Clipboard free too, for this TestFlight (Arpit, 16 Dec 2026).
+    static let freeTools: Set<String> = ["calculator", "vault", "settings", "ask", "rewrite", "share", "clipboard"]
     static let freeFeatures: Set<String> = ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"]
 
     /// Whether `plan` may use the tool or feature `id`. Anything not named

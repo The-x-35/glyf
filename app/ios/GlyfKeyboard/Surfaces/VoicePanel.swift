@@ -43,7 +43,8 @@ final class VoicePanel: UIView {
     private let textClip = UIView()
     private let textFade = CAGradientLayer()
     private let textLabel = UILabel()
-    private let ribbon = VoiceRibbon()
+    /// The river of characters the spoken letters rise out of (design E).
+    private let ribbon = VoiceLetters()
     private let status = UILabel()
     private var menu: StyleMenu?
     private var shimmer: CAGradientLayer?
@@ -51,6 +52,9 @@ final class VoicePanel: UIView {
     /// The words on screen, and when the newest of them arrived.
     private var shownText = ""
     private var freshFrom = 0
+    /// Characters already shown in the text, and already sent rising.
+    private var landedUpTo = 0
+    private var risenUpTo = 0
     private var settleWork: DispatchWorkItem?
 
     init() {
@@ -117,6 +121,12 @@ final class VoicePanel: UIView {
         for v in [textClip, ribbon, status, closeButton, pill, doneButton] as [UIView] {
             contents.addSubview(v)
         }
+        ribbon.onLanded = { [weak self] in
+            guard let self else { return }
+            self.landedUpTo = self.shownText.count
+            self.renderText(animatedFresh: false)
+            self.ribbon.clearRises()
+        }
         applyPalette()
         show(.opening)
     }
@@ -153,8 +163,9 @@ final class VoicePanel: UIView {
         material.backgroundColor = Glass.reduceTransparency
             ? Glass.sheetPaint(dark: dark) : .clear
         let a = accent
-        wash.colors = [a.withAlphaComponent(dark ? 0.26 : 0.13).cgColor, a.withAlphaComponent(0).cgColor]
-        floorWash.colors = [a.withAlphaComponent(dark ? 0.12 : 0.07).cgColor, a.withAlphaComponent(0).cgColor]
+        // Clear glass, no tint (Arpit, 16 Dec: "remove the purple tint").
+        wash.colors = nil
+        floorWash.colors = nil
         edge.backgroundColor = (dark ? UIColor.white.withAlphaComponent(0.10)
                                      : UIColor.white.withAlphaComponent(0.7)).cgColor
 
@@ -172,14 +183,12 @@ final class VoicePanel: UIView {
         closeButton.tintColor = Glass.textPrimary
         pillLabel.textColor = Glass.textPrimary
         pillChevron.tintColor = Glass.textSecondary
-        doneButton.backgroundColor = a
-        doneButton.tintColor = a.glyfLuminance > 0.6 ? UIColor(white: 0.07, alpha: 1) : .white
-        doneButton.layer.shadowColor = a.cgColor
-        doneButton.layer.shadowOpacity = dark ? 0.55 : 0.40
-        doneButton.layer.shadowRadius = 12
-        doneButton.layer.shadowOffset = CGSize(width: 0, height: 3)
+        // ✓ in the text colour: black on light, white on dark.
+        doneButton.backgroundColor = Glass.textPrimary
+        doneButton.tintColor = dark ? UIColor(white: 0.07, alpha: 1) : .white
+        doneButton.layer.shadowOpacity = 0
         status.textColor = Glass.textSecondary
-        ribbon.colors = ribbonColors
+        ribbon.ink = Glass.textPrimary
         menu?.applyPalette(accent: a)
         renderText(animatedFresh: false)
     }
@@ -279,11 +288,53 @@ final class VoicePanel: UIView {
     private func setWords(_ text: String) {
         guard text != shownText else { return }
         // Where the new words begin: the recognizer revises its last words,
-        // so only what differs from before fades in.
+        // so only what differs from before is new.
         let common = zip(shownText, text).prefix(while: { $0 == $1 }).count
         freshFrom = common
         shownText = text
-        renderText(animatedFresh: true)
+        landedUpTo = min(landedUpTo, text.count)
+        risenUpTo = min(risenUpTo, text.count)
+        guard !Glass.reduceMotion, ribbon.band.width > 0, case .listening = mode else {
+            landedUpTo = text.count; risenUpTo = text.count
+            ribbon.clearRises()
+            renderText(animatedFresh: true)
+            return
+        }
+        // The real letters rise out of the river and land in the sentence;
+        // until they do, their place in the text stays empty.
+        let from = max(common, risenUpTo)
+        renderText(animatedFresh: false)
+        if from < text.count { ribbon.rise(letterBoxes(from: from), size: textSize) }
+        risenUpTo = text.count
+    }
+
+    /// Each new character's box in the river's view, for it to land in.
+    private func letterBoxes(from start: Int) -> [(String, CGRect)] {
+        guard let attr = textLabel.attributedText, attr.length > 0 else { return [] }
+        let storage = NSTextStorage(attributedString: attr)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: textLabel.bounds.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+        let font = UIFont.systemFont(ofSize: textSize, weight: .medium)
+        let ns = attr.string as NSString
+        let from16 = String(shownText.prefix(start)).utf16.count
+        var out: [(String, CGRect)] = []
+        var i = from16
+        while i < ns.length {
+            let r = ns.rangeOfComposedCharacterSequence(at: i)
+            let ch = ns.substring(with: r)
+            i = r.location + r.length
+            if ch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            let glyphs = manager.glyphRange(forCharacterRange: r, actualCharacterRange: nil)
+            var box = manager.boundingRect(forGlyphRange: glyphs, in: container)
+            // The line is taller than the font: its text sits on the line's foot.
+            box.origin.y += max(0, box.height - font.lineHeight)
+            out.append((ch, textLabel.convert(box, to: ribbon)))
+        }
+        return out
     }
 
     private func renderText(animatedFresh: Bool) {
@@ -295,6 +346,11 @@ final class VoicePanel: UIView {
         let s = NSMutableAttributedString(string: shownText, attributes: [
             .font: font, .foregroundColor: Glass.textPrimary, .paragraphStyle: para,
         ])
+        // Letters still rising stay clear here: the river draws them.
+        if landedUpTo < shownText.count {
+            let start = shownText.index(shownText.startIndex, offsetBy: landedUpTo)
+            s.addAttribute(.foregroundColor, value: UIColor.clear, range: NSRange(start..., in: shownText))
+        }
         if animatedFresh, freshFrom < shownText.count, !Glass.reduceMotion {
             let start = shownText.index(shownText.startIndex, offsetBy: freshFrom)
             let range = NSRange(start..., in: shownText)
@@ -390,13 +446,15 @@ final class VoicePanel: UIView {
             let statusH: CGFloat = 18
             status.font = .systemFont(ofSize: 13, weight: .medium)
             status.frame = CGRect(x: 20, y: h - statusH - 6, width: w - 40, height: statusH)
-            ribbon.frame = CGRect(x: 0, y: status.frame.minY - ribbonH - 2, width: w, height: ribbonH)
-            // Whole lines only, the newest sitting on the ribbon: a line is
+            let band = CGRect(x: 0, y: status.frame.minY - ribbonH - 2, width: w, height: ribbonH)
+            ribbon.frame = bounds
+            ribbon.band = band
+            // Whole lines only, the newest sitting on the river: a line is
             // never cut in half under the top row.
-            let room = max(0, ribbon.frame.minY - below - 10)
+            let room = max(0, band.minY - below - 10)
             let lines = max(1, floor(room / textLine))
             let clipH = lines * textLine
-            textClip.frame = CGRect(x: 22, y: ribbon.frame.minY - 4 - clipH, width: w - 44, height: clipH)
+            textClip.frame = CGRect(x: 22, y: band.minY - 4 - clipH, width: w - 44, height: clipH)
             textClip.alpha = 1
         } else {
             let space = h - below
@@ -405,8 +463,10 @@ final class VoicePanel: UIView {
             let statusH: CGFloat = 22
             let block = ribbonH + 4 + statusH
             let top = below + (space - block) / 2 - 4
-            ribbon.frame = CGRect(x: 0, y: top, width: w, height: ribbonH)
-            status.frame = CGRect(x: 20, y: ribbon.frame.maxY + 4, width: w - 40, height: statusH)
+            let band = CGRect(x: 0, y: top, width: w, height: ribbonH)
+            ribbon.frame = bounds
+            ribbon.band = band
+            status.frame = CGRect(x: 20, y: band.maxY + 4, width: w - 40, height: statusH)
             textClip.frame = CGRect(x: 22, y: below + 8, width: w - 44, height: max(0, top - below - 8))
             textClip.alpha = 0
         }

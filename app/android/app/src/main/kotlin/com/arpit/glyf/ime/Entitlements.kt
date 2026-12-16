@@ -14,14 +14,14 @@ package com.arpit.glyf.ime
 object Entitlements {
 
     /** Tools a free plan opens (features.json tools.free). */
-    val FREE_TOOLS = listOf("calculator", "vault", "settings", "ask", "rewrite", "share")
+    val FREE_TOOLS = listOf("calculator", "vault", "settings", "ask", "rewrite", "share", "clipboard")
 
     /** What else a free plan keeps (features.json features.free). */
     val FREE_FEATURES = listOf("typing", "autocorrect", "prediction", "glide", "emoji", "cashtags")
 
     /** Tools behind the paywall (features.json tools.paid), for reference:
      *  [allows] needs only the free lists. */
-    val PAID_TOOLS = listOf("search", "style", "translate", "calendar", "tempmail", "clipboard", "gifs",
+    val PAID_TOOLS = listOf("search", "style", "translate", "calendar", "tempmail", "gifs",
         "dictation", "glyfs", "pay", "games", "crypto", LinkShortener.TOOL)
 
     /** Features behind the paywall (features.json features.paid). */
