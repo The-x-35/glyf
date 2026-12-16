@@ -382,3 +382,18 @@ final class VoiceLinkTests: XCTestCase {
         XCTAssertEqual(s.partial, "hi")
     }
 }
+
+/// Only WebKit refusing the microphone turns in-keyboard voice off for the
+/// keyboard's life; a slow first start is tried in place again (16 Dec 2026).
+final class InKeyboardVoiceRefusalTests: XCTestCase {
+    func testARefusalSendsTapsToTheApp() {
+        XCTAssertTrue(VoiceLink.refusesInKeyboard(reason: "failed: NotAllowedError: Permission denied"))
+        XCTAssertTrue(VoiceLink.refusesInKeyboard(reason: "failed: NotSupportedError: media off"))
+        XCTAssertTrue(VoiceLink.refusesInKeyboard(reason: "start failed: page gone"))
+    }
+
+    func testASlowStartIsTriedAgain() {
+        XCTAssertFalse(VoiceLink.refusesInKeyboard(reason: "The microphone didn't start"))
+        XCTAssertFalse(VoiceLink.refusesInKeyboard(reason: "interrupted: call"))
+    }
+}

@@ -158,11 +158,15 @@ import UIKit
     }
     // Voice typing: hears the keyboard's mic from the first moment the app runs.
     VoiceHost.shared.boot()
+    VoiceHost.publishPermissions()
     // The keyboard's calendar is only as fresh as the last time the app ran.
     CalendarSync.shared.refreshIfEnabled()
     NotificationCenter.default.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-    ) { _ in CalendarSync.shared.refreshIfEnabled() }
+    ) { _ in
+      CalendarSync.shared.refreshIfEnabled()
+      VoiceHost.publishPermissions()
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

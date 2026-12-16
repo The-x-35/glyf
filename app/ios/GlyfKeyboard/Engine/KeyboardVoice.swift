@@ -29,23 +29,49 @@ final class KeyboardVoice {
     private var heard = false
     private var run = 0
     /// The microphone must answer this soon, or the app route takes over.
+    /// The first start of a keyboard's life also starts WebKit's media
+    /// process, so it gets longer.
     static let startTimeout: TimeInterval = 4
+    static let firstStartTimeout: TimeInterval = 8
+    private static var startedOnce = false
 
-    /// Microphone and speech both granted (to Glyf, in the app). Until then
-    /// the app route asks for them.
+    /// Microphone and speech both granted to Glyf. The extension's own read
+    /// of these is unreliable (it can say undetermined while the app has
+    /// them), so the app's word counts too (VoiceHost.publishPermissions).
     static var permitted: Bool {
-        AVAudioApplication.shared.recordPermission == .granted
+        let own = AVAudioApplication.shared.recordPermission == .granted
             && SFSpeechRecognizer.authorizationStatus() == .authorized
+        return own || SettingsStore.current.voicePermitted == true
     }
 
-    /// Whether the recognizer can run on this phone right now without
-    /// fetching a model (the app route fetches it).
+    /// The iOS 26 dictation model's audio format, once it is installed for
+    /// this phone's language (prepare()).
+    private static var analyzerFormat: AVAudioFormat?
+    private static var preparing = false
+
+    /// Whether a recognizer can run here right now without fetching a model:
+    /// Apple's on-device SFSpeechRecognizer, or iOS 26's DictationTranscriber
+    /// (which covers languages, like English (India), that the older one
+    /// doesn't run on the phone). The app route fetches a missing model.
     static var recognizerReady: Bool {
         #if DEBUG && targetEnvironment(simulator)
         return true
         #else
-        return SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
+        return onDevice || analyzerFormat != nil
         #endif
+    }
+
+    private static var onDevice: Bool { SFSpeechRecognizer()?.supportsOnDeviceRecognition == true }
+
+    /// Looks for the iOS 26 dictation model while the keyboard is up, so a
+    /// tap finds it ready.
+    static func prepare() {
+        guard #available(iOS 26, *), !onDevice, analyzerFormat == nil, !preparing else { return }
+        preparing = true
+        Task { @MainActor in
+            analyzerFormat = await AnalyzerRecognizer.readyFormat()
+            preparing = false
+        }
     }
 
     init() {
@@ -71,7 +97,9 @@ final class KeyboardVoice {
         restarts = []
         startRecognizer()
         capture.start()
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.startTimeout) { [weak self] in
+        let wait = Self.startedOnce ? Self.startTimeout : Self.firstStartTimeout
+        Self.startedOnce = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.run == thisRun, self.listening, !self.heard else { return }
             self.log.error("GLYF_VOICE in-keyboard mic silent, falling back")
             self.stopAll()
@@ -125,6 +153,9 @@ final class KeyboardVoice {
         #if DEBUG && targetEnvironment(simulator)
         return ScriptRecognizer()
         #else
+        if #available(iOS 26, *), !Self.onDevice, let format = Self.analyzerFormat {
+            return AnalyzerRecognizer(format: format)
+        }
         return SpeechRecognizer()
         #endif
     }

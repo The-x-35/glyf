@@ -202,6 +202,10 @@ struct GlyfSettings: Codable, Equatable {
     /// Glyf opened for voice (the keyboard stops reading the host app's id,
     /// which uses private API: HostAppID). nil = on.
     var voiceReturn: Bool? = nil
+    /// The microphone and speech recognition granted to Glyf, as the app saw
+    /// it the last time it came up. A keyboard extension can't reliably read
+    /// these itself, so it trusts this to hear in place (16 Dec 2026).
+    var voicePermitted: Bool? = nil
     /// The person's Cal.com or Calendly booking page, set in the app
     /// (Connected tools → Booking link). The calendar's Book a time uses it.
     var bookingLink: String? = nil

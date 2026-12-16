@@ -762,6 +762,16 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // account is on; that, never the settings file, unlocks paid tools.
         // Without Full Access iOS gives it no network: a ticket the server
         // signed earlier still counts, else free.
+        // Voice: the dictation model looked for and the microphone page
+        // loaded now, so the first tap on the mic hears at once.
+        if hasFullAccess, !isSecureField, KeyboardVoice.permitted {
+            KeyboardVoice.prepare()
+            if localVoice == nil {
+                let voice = KeyboardVoice()
+                voice.attach(to: view)
+                localVoice = voice
+            }
+        }
         if hasFullAccess {
             BackendClient.shared.fetchRemaining(planChanged: { [weak self] in
                 self?.planDidChange()
@@ -4378,7 +4388,10 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             self.localVoiceActive = false
             if fallBack {
                 self.log.error("GLYF_VOICE in-keyboard failed (\(reason, privacy: .public)), opening Glyf")
-                Self.inKeyboardVoiceBroken = true
+                // A slow first start retries in place next time; only WebKit
+                // refusing the microphone (Lockdown Mode, no permission)
+                // sends every tap to the app.
+                if VoiceLink.refusesInKeyboard(reason: reason) { Self.inKeyboardVoiceBroken = true }
                 self.closeVoicePanel(animated: false)
                 self.voiceTapped()
             } else {

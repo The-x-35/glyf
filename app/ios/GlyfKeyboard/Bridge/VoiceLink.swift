@@ -219,6 +219,14 @@ enum VoiceLink {
         fullAccess && !broken && permitted && recognizerReady
     }
 
+    /// Whether a failed in-keyboard start means the keyboard can't hear at
+    /// all (WebKit refused the microphone: Lockdown Mode, no permission), as
+    /// against a slow first start, which is tried in place again next tap.
+    static func refusesInKeyboard(reason: String) -> Bool {
+        reason.contains("NotAllowedError") || reason.contains("NotSupportedError")
+            || reason.contains("SecurityError") || reason.hasPrefix("start failed")
+    }
+
     /// What a tap on the mic does. While anything is being heard — this
     /// keyboard's utterance or one the app began when the mic opened it —
     /// the tap ends it.

@@ -99,6 +99,14 @@ final class VoiceHost {
             && SFSpeechRecognizer.authorizationStatus() == .authorized
     }
 
+    /// Tells the keyboard whether it may hear in place: it can't read these
+    /// permissions reliably from inside the extension (16 Dec 2026).
+    static func publishPermissions() {
+        let granted = permissionsGranted
+        guard SettingsStore.current.voicePermitted != granted else { return }
+        SettingsStore.update { $0.voicePermitted = granted }
+    }
+
     /// glyf://voice[?u=<utterance>&h=<host bundle id>] from the keyboard's
     /// mic. Once listening is on, Glyf goes back to the app named by `h`
     /// when it knows that app's link (VoiceLink.returnApp); otherwise the
