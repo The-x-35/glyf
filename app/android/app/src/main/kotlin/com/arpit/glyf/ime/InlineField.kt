@@ -31,6 +31,18 @@ class InlineField(ctx: Context, placeholder: String, glyph: String? = null) : Te
             invalidate()
         }
 
+    /** Gboard's card look (iOS useFlatStyle): no box of its own, the card
+     *  around it is the box; the words a little bigger. */
+    var flat = false
+        set(value) {
+            field = value
+            Glass.style(this, if (value) 17f else 15f, Glass.REGULAR, currentTextColor)
+            setHintTextColor(Glass.textSecondary)
+            if (value) setPadding(if (compoundDrawablesRelative[0] != null) paddingLeft else (4 * density).toInt(),
+                0, paddingRight, 0)
+            paintEdge()
+        }
+
     /** The corners; the Ask bar's prompt is fully round (half its height). */
     var radiusDp = 12f
         set(value) { field = value; paintEdge() }
@@ -78,6 +90,7 @@ class InlineField(ctx: Context, placeholder: String, glyph: String? = null) : Te
     }
 
     private fun paintEdge() {
+        if (flat) { background = null; return }
         background = Glass.card(context, radius = radiusDp,
             stroke = if (active) Glass.strokeFocus else Glass.strokeHairline, strokeDp = 1f)
     }

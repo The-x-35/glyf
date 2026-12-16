@@ -56,6 +56,21 @@ object LinkShortener {
         return t
     }
 
+    /** What was typed or pasted into Shorten link's box (iOS typedLink,
+     *  16 Dec), as a link to shorten: a full link, or a bare domain with a
+     *  path, given https. Null for words that aren't one. */
+    fun typedLink(typed: String): String? {
+        val t = typed.trim()
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+        copiedLink(t)?.let { return it }
+        val lower = t.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return t
+        val host = t.split('/', limit = 2).first()
+        val tld = host.substringAfterLast('.', "")
+        if (!host.contains('.') || tld.length < 2 || !tld.all { it.isLetter() }) return null
+        return "https://$t"
+    }
+
     /** TinyURL's call for [link] (a www. link gets https:// first), the
      *  whole link encoded so its own ? & = stay inside TinyURL's url=. */
     fun requestUrl(link: String): String {

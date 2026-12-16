@@ -133,27 +133,24 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private var searchActive = false
     private var searchTab = "web"
     private var searchQuery = ""
-    private var searchStrip: FrameLayout? = null
+    /** The apps across the top and the card (rows over the box). */
+    private var searchStrip: LinearLayout? = null
     private var searchResults: LinearLayout? = null
     private var searchResultCount = 0
     private var searchQueryView: InlineField? = null
-    private var searchStatusView: TextView? = null
-    /** The tab track's thumb and tabs, and ABC (shown with results). */
-    private var searchThumb: View? = null
-    private var searchTabs: List<Pair<String, ToolIcon>> = emptyList()
-    /** A search tab's width: 35dp, narrower on a phone where six would
-     *  leave the query too little room (iOS's tab track). */
-    private var searchPillW = 0
-    private var searchAbc: TextView? = null
+    private var searchClear: View? = null
+    /** The card's rows over the box (suggestions, contacts, the status). */
+    private var searchRows: LinearLayout? = null
+    private var searchTabs: List<Pair<String, TextView>> = emptyList()
+    private var searchTabsScroll: android.widget.HorizontalScrollView? = null
+    /** What the card shows now, and the status line in a row's place
+     *  ("Searching…", "Nothing found", "Type a name"). */
+    private var searchCards: List<BackendClient.SearchCard> = emptyList()
+    private var searchStatus = ""
     /// Suggestions shown while the KEYS STAY VISIBLE — you must be able to
     /// start typing over a suggestion, so this is a separate slot from
     /// `searchResults`, which does replace the keys.
     private var searchLanding: LinearLayout? = null
-    /** The row under the search strip that holds the suggestion chips. It
-     *  keeps its height with or without chips, and results take its place and
-     *  the keys', so the keyboard never changes size while you search. */
-    private var searchChipsRow: FrameLayout? = null
-    private var searchChipsScroll: android.widget.HorizontalScrollView? = null
 
     // MARK: lifecycle
 
@@ -214,7 +211,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                     if (searchActive) exitSearch()
                     if (barActive) exitBar()
                     if (vaultEditActive) exitVaultEdit()
-                    if (translateStrip != null) exitTranslate()
+                    if (translateCard != null) exitTranslate()
+                    if (shortenCard != null) exitShorten()
                     endDictation(null)
                 }
                 "dump" -> writeQaState()
@@ -643,9 +641,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         overlay = null
         searchActive = false
         searchQuery = ""
-        searchStrip = null; searchResults = null; searchLanding = null; searchChipsRow = null
-        searchQueryView = null; searchStatusView = null; searchChipsScroll = null
-        searchThumb = null; searchTabs = emptyList(); searchAbc = null
+        searchStrip = null; searchResults = null; searchLanding = null
+        searchQueryView = null; searchClear = null; searchRows = null
+        searchTabs = emptyList(); searchTabsScroll = null; searchCards = emptyList(); searchStatus = ""
         barActive = false
         barPrompt = ""
         barStrip = null; barPromptView = null; barRunView = null; barInput = null
@@ -654,8 +652,11 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         vaultEditText = ""
         vaultEditStrip = null; vaultEditView = null; vaultShortcutView = null; vaultEditStatus = null
         vaultShortcutText = ""; vaultShortcutActive = false
-        translateStrip = null; translateDir = null; translateText = null; translateReplace = null
-        translateSource = ""; translateResult = ""; translateSpan = ""
+        main.removeCallbacks(translateLater)
+        translateCard = null; translateCardBody = null; translateBoxView = null; translatePicker = null
+        translateFromView = null; translateToView = null; translateSwapView = null; translateSpinner = null
+        translatePicking = null; translateBox = ""; translateWritten = ""; translateAsked = ""
+        shortenCard = null; shortenBoxView = null; shortenPaste = null; shortenGo = null; shortenText = ""
         stripChip = null; stripChipKind = null; stripSmartDetail = null
         actGeneration++ // a late act result must not land in the new view
         actStreamView = null; actOptionList = null
@@ -754,7 +755,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         if (barActive) exitBar()
         // A note left open would take the next app's typing into itself.
         if (vaultEditActive) exitVaultEdit()
-        if (translateStrip != null) exitTranslate()
+        if (translateCard != null) exitTranslate()
+        if (shortenCard != null) exitShorten()
         // A new field starts on the letters, like Gboard: an emoji page or a
         // menu left open in the last one would otherwise sit under the keys.
         if (featurePanel != null) dismissFeaturePanel()
@@ -1113,7 +1115,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 if ((before + after).isBlank()) showGlyfBar() else startAct(before, after, "rewrite")
             }
             "translate" -> { dismissFeaturePanel(); runTranslateOnField() }
-            "ask" -> { dismissFeaturePanel(); onSpaceHoldOpenBar() }
+            // Ask Glyf's card, quick asks on what is typed (iOS openBar).
+            "ask" -> { dismissFeaturePanel(); if (!isSecureField()) showGlyfBar() }
             "dictation" -> { dismissFeaturePanel(); startDictation() }
             // Shorthand is a section of the vault; Keys said what My glyfs says.
             "vault", "shorthand" -> showVaultPanel()
@@ -1139,7 +1142,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  password, nor with `shareGlyf` off. True when the chip is up. */
     private fun updateShareChip(before: String): Boolean {
         val offer = ShareGlyf.isOn(settings) && !isSecureField() && featurePanel == null &&
-            translateStrip == null && ShareGlyf.offered(before)
+            !toolBoxActive && ShareGlyf.offered(before)
         if (!offer) {
             if (stripChipKind == "share") hideStripChip()
             return false
@@ -1156,7 +1159,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  up. [before] is the strip's 96 characters; a link longer than that
      *  is read again in full. */
     private fun updateShortenChip(before: String): Boolean {
-        val busy = isSecureField() || featurePanel != null || translateStrip != null || !allows(LinkShortener.TOOL)
+        val busy = isSecureField() || featurePanel != null || toolBoxActive || !allows(LinkShortener.TOOL)
         var text = before
         if (!busy && text.length >= 96 && text.trimEnd().none { it.isWhitespace() })
             text = currentInputConnection?.getTextBeforeCursor(4000, 0)?.toString() ?: text
@@ -1176,16 +1179,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private var shortening = false
 
     /** The g menu's Shorten link: the link the text before the cursor ends
-     *  on, else a copied link (the short one goes in at the cursor), else
-     *  a notice. */
+     *  on, else the Shorten link box (a copied link already in it). */
     private fun shortenFromMenu() {
         val ic = currentInputConnection
         val before = ic?.getTextBeforeCursor(4000, 0)?.toString() ?: ""
         LinkShortener.linkToShorten(before)?.let { (link, trailing) -> shortenLink(link, trailing); return }
-        val copy = com.arpit.glyf.store.ClipboardStore.clipText(this)
-        val copied = LinkShortener.copiedLink(copy)
-        if (copied == null) { notice("No link to shorten"); return }
-        shortenLink(copied, "", replace = false)
+        // No link in the message: the Shorten link box, holding a copied link.
+        val copied = LinkShortener.copiedLink(com.arpit.glyf.store.ClipboardStore.clipText(this))
+        openShorten(copied)
     }
 
     /** Asks TinyURL off the main thread, then puts the short link in: in
@@ -1244,7 +1245,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  yet, the app asks for it once over the app being typed in, and the
      *  keyboard starts listening as soon as it is back. [script]: debug
      *  builds' stand-in words (DEBUG_TOOL "voicefake"). */
-    private fun startDictation(script: String? = null) {
+    private fun startDictation(script: String? = null, carry: String = "") {
         if (dictation != null || !::toolbar.isInitialized) return
         if (script == null && !allows("voice")) { showPaywall("voice"); return }
         // Gboard keeps its mic off a password field too.
@@ -1258,26 +1259,73 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         currentInputConnection?.finishComposingText()
         lateinit var strip: DictationStripView
         // Said marks show as marks while the words come ("hi comma" → "hi,").
-        val english = java.util.Locale.getDefault().language == "en"
+        val language = voiceLanguage()
+        val english = VoiceLanguage.language(language) == "en"
         val d = Dictation(this,
-            onWords = { strip.words(VoiceText.spokenPunctuation(it, english)) },
+            onWords = { strip.words(VoiceText.spokenPunctuation(joinHeard(carry, it), english)) },
             onLevel = { strip.level(it) },
             onReady = { strip.ready() },
             onStopping = { strip.stopping() },
-            onEnd = { heard, note -> endDictation(heard, note) },
-            script = script)
+            onEnd = { heard, note ->
+                val all = joinHeard(carry, heard.orEmpty())
+                endDictation(all.ifBlank { null }, if (all.isBlank()) note else null)
+            },
+            script = script,
+            language = settings.optString("voiceLanguage").takeIf { it.isNotBlank() })
         strip = DictationStripView(this, keyboard.palette(),
             onCancel = { endDictation(null) },
-            onDone = { d.stop() })
+            onDone = { d.stop() },
+            language = language.takeIf { voiceLanguages().size >= 2 },
+            onLanguage = { switchVoiceLanguage() })
+        if (carry.isNotBlank()) strip.words(VoiceText.spokenPunctuation(carry, english))
         // In the strip's place, as translate is.
         toolbar.visibility = View.GONE
         root.addView(strip, root.indexOfChild(toolbar),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(stripDp)))
         dictation = d
         dictationStrip = strip
+        dictationScript = script
+        dictationCarry = carry
         dictationChildren = root.childCount
         root.viewTreeObserver.addOnGlobalLayoutListener(dictationGuard)
         d.start()
+    }
+
+    /** What was heard before the language changed mid-dictation, and the
+     *  debug stand-in words, both kept for the restart in the new language. */
+    private var dictationCarry = ""
+    private var dictationScript: String? = null
+
+    /** The language voice typing hears: settings voiceLanguage, else the phone's. */
+    private fun voiceLanguage(): String =
+        VoiceLanguage.current(settings.optString("voiceLanguage").takeIf { it.isNotBlank() })
+
+    /** What the language button steps through: the phone's languages, then
+     *  English and Hindi. */
+    private fun voiceLanguages(): List<String> {
+        val locales = resources.configuration.locales
+        return VoiceLanguage.options((0 until locales.size()).map { locales[it].toLanguageTag() })
+    }
+
+    private fun joinHeard(a: String, b: String): String =
+        listOf(a.trim(), b.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** The language button: the next language, saved for next time; while
+     *  listening, the recognizer starts again in it and what was heard stays
+     *  (iOS: "one tap switches, mid-dictation too, keeping what was heard"). */
+    private fun switchVoiceLanguage() {
+        val next = VoiceLanguage.next(voiceLanguage(), voiceLanguages()) ?: return
+        settings.put("voiceLanguage", next)
+        SettingsStore.save(this, settings.toString())
+        val d = dictation ?: return
+        val carry = joinHeard(dictationCarry, d.heard)
+        val script = dictationScript
+        dictation = null
+        d.cancel()
+        runCatching { root.viewTreeObserver.removeOnGlobalLayoutListener(dictationGuard) }
+        dictationStrip?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        dictationStrip = null
+        startDictation(script = script?.let { "" }, carry = carry)
     }
 
     /** The emoji board, a panel or the Glyf bar taking the strip or the keys
@@ -1286,7 +1334,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val strip = dictationStrip ?: return@OnGlobalLayoutListener
         if (toolbar.visibility == View.VISIBLE || keyboard.visibility != View.VISIBLE ||
             root.childCount != dictationChildren) {
-            main.post { if (dictationStrip === strip) endDictation(dictation?.heard, taken = true) }
+            main.post { if (dictationStrip === strip) endDictation(joinHeard(dictationCarry, dictation?.heard.orEmpty()).ifBlank { null }, taken = true) }
         }
     }
 
@@ -1319,7 +1367,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             ei.inputType and capFlags != 0
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         val after = ic.getTextAfterCursor(8, 0)?.toString() ?: ""
-        val english = java.util.Locale.getDefault().language == "en"
+        val english = VoiceLanguage.language(voiceLanguage()) == "en"
         val commit = VoiceText.commit(heard, before, after, capitals, english)
         if (commit.text.isEmpty()) return
         ic.beginBatchEdit()
@@ -1473,22 +1521,93 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         }
     }
 
-    // MARK: search suite (Gboard-style: chips + query the keys type into)
+    // MARK: search suite (Gboard's: the apps across the top, one card, the keys)
 
     private val chromeDark get() = keyboard.isDark || keyboard.themeBg.isNotEmpty()
     private fun ink() = keyboard.palette().ink
     private fun card() = keyboard.palette().card
 
-    /** Search as iOS draws it (SearchSurface): one 44dp row in the strip's
-     *  place (✕, the tab track with a sliding thumb, the query the keys type
-     *  into, the go button) over a 40dp row of suggestion chips; results
-     *  take the chips' and the keys' place, with ABC to bring them back. */
+    /** The Gboard card every typed tool shares (iOS ToolChrome / the cards
+     *  in SearchSurface, TranslatePanel, GlyfBar, ShortenPanel): the key
+     *  colour, 16 corners, its rows split by hairlines. */
+    private fun toolCardShell(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Glass.card(this@GlyfIME, Glass.surfaceCard, radius = 16f)
+        clipToOutline = true
+    }
+
+    /** A hairline across a card, between its rows. */
+    private fun cardLine(inset: Int = 0): View = View(this).apply {
+        setBackgroundColor(Glass.strokeHairline)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            maxOf(1, (resources.displayMetrics.density * Glass.HAIRLINE_DP * 2).toInt())).apply {
+            leftMargin = inset
+        }
+    }
+
+    /** The card's box row: ← (closes the tool), the field the keys type
+     *  into, and [trailing] at its end. 48dp, as iOS's. */
+    private fun cardBoxRow(field: InlineField, closeId: String, closeLabel: String, onClose: () -> Unit,
+                           trailing: View? = null, trailingW: Int = 0): FrameLayout {
+        val row = FrameLayout(this)
+        row.addView(ToolIcon(this, "back", Glass.textPrimary).apply {
+            solid = true; weight = 1.8f; scale = 1.05f
+            setTag(com.arpit.glyf.R.id.qa_id, closeId); contentDescription = closeLabel
+            setOnClickListener { onClose() }
+        }, FrameLayout.LayoutParams(dp(44), FrameLayout.LayoutParams.MATCH_PARENT).apply { leftMargin = dp(4) })
+        field.flat = true
+        row.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+            leftMargin = dp(44); rightMargin = dp(8) + trailingW; topMargin = dp(4)
+        })
+        if (trailing != null) row.addView(trailing, FrameLayout.LayoutParams(trailingW, FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.END).apply { rightMargin = dp(6) })
+        return row
+    }
+
+    /** The card in the strip's place, 10 in, 8 clear above and below. */
+    private fun cardHolder(card: View): FrameLayout = FrameLayout(this).apply {
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    /** The return key's face while a tool's box takes the keys (iOS: search
+     *  in Search, ✓ in Translate, → in Shorten link); the field's own again
+     *  when it closes. */
+    private fun setReturnFace(action: Int?) {
+        keyboard.returnAction = action ?: returnActionOf(currentInputEditorInfo)
+    }
+
+    /** Rows over Search's box, at most (Gboard's three). */
+    private val SEARCH_ROWS = 3
+
+    /** The apps along the top (Translate is its own tool). */
+    private val searchApps = listOf("web" to AppLogo.GOOGLE, "yt" to AppLogo.YOUTUBE,
+        "shorts" to AppLogo.SHORTS, "maps" to AppLogo.MAPS, "contacts" to AppLogo.CONTACTS)
+
+    private fun searchAppName(tab: String) = when (tab) {
+        "web" -> "Search"; "yt" -> "YouTube"; "shorts" -> "Shorts"; "maps" -> "Maps"; else -> "Contacts"
+    }
+
+    private fun searchPlaceholder(tab: String) = when (tab) {
+        "yt" -> "Search YouTube"; "shorts" -> "Search Shorts"; "maps" -> "Search Maps"
+        "contacts" -> "Search contacts"; else -> "Search Google"
+    }
+
+    /** Search the way Gboard does it (iOS SearchSurface, 16 Dec): the apps
+     *  across the top with their own logos and names, the open one in Glyf
+     *  purple; one card with recent and trending searches stacked over the
+     *  box (← closes); the keys underneath. YouTube and Maps open on what is
+     *  trending or near you, over the keys, with ABC and ⌫ at the foot. */
     private fun enterSearch() {
         if (searchActive) return
         removeClipCard()
+        if (translateCard != null) exitTranslate()
+        if (shortenCard != null) exitShorten()
         searchActive = true
         searchTab = "web"
         searchQuery = ""
+        searchCards = emptyList()
+        searchStatus = ""
         // A search starts in lowercase, whatever capital the message field
         // was about to get (Gboard's, and the emoji board's search here).
         if (keyboard.shifted && autoShifted) {
@@ -1497,156 +1616,126 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             keyboard.invalidate()
         }
         toolbar.visibility = View.GONE
-        val rowH = dp(44)
-        val strip = FrameLayout(this)
-        strip.addView(ToolIcon(this, "close", Glass.textSecondary).apply {
-            solid = true; weight = 2f; scale = 0.95f
-            setTag(com.arpit.glyf.R.id.qa_id, "search:close"); contentDescription = "Close"
-            setOnClickListener { exitSearch() }
-        }, FrameLayout.LayoutParams(dp(32), dp(30)).apply { leftMargin = dp(2); topMargin = (rowH - dp(30)) / 2 })
-        // The website's tab track: a soft pill of icon-only tabs, a key-coloured
-        // thumb sliding to the chosen one.
-        val tabs = listOf("web" to "search", "yt" to "playrect", "shorts" to "shorts", "maps" to "map",
-            "contacts" to "personcircle", "translate" to "bubble")
-        val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val pillW = dp(SearchCards.tabWidth(widthDp, tabs.size)); val pillH = dp(30); val pad = dp(3); val gap = dp(2)
-        searchPillW = pillW
-        val trackW = pillW * tabs.size + gap * (tabs.size - 1) + pad * 2
-        val trackH = pillH + pad * 2
-        val track = FrameLayout(this).apply { background = Glass.pill(Glass.fillSoft) }
-        val thumb = View(this).apply { background = Glass.pill(Glass.surfaceCard) }
-        track.addView(thumb, FrameLayout.LayoutParams(pillW, pillH).apply { leftMargin = pad; topMargin = pad })
-        val tabViews = mutableListOf<Pair<String, ToolIcon>>()
-        for ((i, pair) in tabs.withIndex()) {
-            val (tabId, glyph) = pair
-            val icon = ToolIcon(this, glyph, Glass.textSecondary).apply {
-                solid = true; weight = 1.7f; scale = 1.05f
-                contentDescription = when (tabId) {
-                    "web" -> "Search"; "yt" -> "YouTube"; "shorts" -> "Shorts"; "maps" -> "Maps"
-                    "contacts" -> "Contacts"; else -> "Translate"
-                }
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // The apps: logo and name, scrolled sideways on a narrow phone.
+        val tabsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        val tabViews = mutableListOf<Pair<String, TextView>>()
+        for ((tabId, logo) in searchApps) {
+            val tv = TextView(this).apply {
+                text = searchAppName(tabId)
+                Glass.style(this, 16f)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                setCompoundDrawablesRelativeWithIntrinsicBounds(logo.drawable(dp(20)), null, null, null)
+                compoundDrawablePadding = dp(7)
+                setPadding(dp(10), 0, dp(10), 0)
+                contentDescription = searchAppName(tabId)
                 setTag(com.arpit.glyf.R.id.qa_id, "search:tab:$tabId")
-                setOnClickListener {
-                    if (tabId == "translate") {
-                        // The tab opens the translate strip, as on iOS.
-                        exitSearch()
-                        runTranslateOnField()
-                        return@setOnClickListener
-                    }
-                    searchTab = tabId
-                    styleSearchTabs(animated = true)
-                    if (searchQuery.isBlank()) showLanding() else submitSearch()
-                }
+                setOnClickListener { selectSearchTab(tabId) }
             }
-            track.addView(icon, FrameLayout.LayoutParams(pillW, pillH).apply {
-                leftMargin = pad + i * (pillW + gap); topMargin = pad
-            })
-            tabViews.add(tabId to icon)
+            tabsRow.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+            tabViews.add(tabId to tv)
         }
-        strip.addView(track, FrameLayout.LayoutParams(trackW, trackH).apply {
-            leftMargin = dp(34); topMargin = (rowH - trackH) / 2
-        })
-        val queryX = dp(34) + trackW + dp(6)
-        val abc = TextView(this).apply {
-            text = "ABC"
-            Glass.style(this, 14f, Glass.SEMIBOLD)
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            setTag(com.arpit.glyf.R.id.qa_id, "search:abc")
-            setOnClickListener { backToLanding() }
-        }
-        strip.addView(abc, FrameLayout.LayoutParams(dp(46), dp(34)).apply {
-            leftMargin = queryX; topMargin = (rowH - dp(34)) / 2
-        })
-        val query = InlineField(this, "Search…").apply {
+        tabsScroll.addView(tabsRow)
+        strip.addView(tabsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+
+        // The card: rows over the box.
+        val card = toolCardShell()
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(rows, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val query = InlineField(this, "Search Google").apply {
             setTag(com.arpit.glyf.R.id.qa_id, "search:query")
             active = true
+            // The box tapped: over cards, the keys come back to type.
+            setOnClickListener { if (searchResults != null) backToLanding() }
         }
-        val goW = dp(34)
-        strip.addView(query, FrameLayout.LayoutParams(
-            maxOf(dp(60), resources.displayMetrics.widthPixels - dp(40) - dp(6) - queryX), dp(34)).apply {
-            leftMargin = queryX; topMargin = (rowH - dp(34)) / 2
-        })
-        strip.addView(GoButton(this).apply {
-            setTag(com.arpit.glyf.R.id.qa_id, "search:go"); contentDescription = "Search"
-            setOnClickListener { submitSearch() }
-        }, FrameLayout.LayoutParams(goW, goW, Gravity.END or Gravity.TOP).apply {
-            rightMargin = dp(6); topMargin = (rowH - goW) / 2
-        })
-        root.addView(strip, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH))
+        val clear = ToolIcon(this, "close", Glass.textSecondary).apply {
+            solid = true; weight = 2f; scale = 0.85f
+            visibility = View.GONE
+            setTag(com.arpit.glyf.R.id.qa_id, "search:clear"); contentDescription = "Clear"
+            setOnClickListener { startSearchOver() }
+        }
+        card.addView(cardBoxRow(query, "search:close", "Close search", { exitSearch() }, clear, dp(32)),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        strip.addView(FrameLayout(this).apply {
+            setPadding(dp(10), 0, dp(10), dp(8))
+            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(strip, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT))
         searchStrip = strip
         searchQueryView = query
-        searchThumb = thumb
+        searchClear = clear
+        searchRows = rows
         searchTabs = tabViews
-        searchAbc = abc
-        styleSearchTabs(animated = false)
-        ensureSearchChipsRow()
+        searchTabsScroll = tabsScroll
+        setReturnFace(EditorInfo.IME_ACTION_SEARCH)
+        styleSearchTabs()
         showLanding()
     }
 
-    /** iOS's go button: arrow.forward.circle.fill in the ink. */
-    private class GoButton(ctx: android.content.Context) : View(ctx) {
-        private val disc = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val arrow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
+    /** The open app in Glyf's purple and semibold, the rest in the ink. */
+    private fun styleSearchTabs() {
+        for ((tabId, tv) in searchTabs) {
+            val on = tabId == searchTab
+            Glass.style(tv, 16f, if (on) Glass.SEMIBOLD else Glass.REGULAR,
+                if (on) Glass.accentPrimary else Glass.textPrimary)
+            tv.isSelected = on
         }
-        override fun onDraw(c: android.graphics.Canvas) {
-            val d = resources.displayMetrics.density
-            val cx = width / 2f; val cy = height / 2f
-            disc.color = if (Glass.dark) Color.WHITE else Glass.brandInk
-            arrow.color = if (Glass.dark) Glass.brandInk else Color.WHITE
-            arrow.strokeWidth = 2.1f * d
-            c.drawCircle(cx, cy, minOf(width, height) / 2f * 0.84f, disc)
-            c.drawLine(cx - 5.2f * d, cy, cx + 5.2f * d, cy, arrow)
-            c.drawLine(cx + 5.2f * d, cy, cx + 1f * d, cy - 4.2f * d, arrow)
-            c.drawLine(cx + 5.2f * d, cy, cx + 1f * d, cy + 4.2f * d, arrow)
+        searchQueryView?.hint = searchPlaceholder(searchTab)
+        // Keep the open app in view.
+        val scroll = searchTabsScroll
+        searchTabs.firstOrNull { it.first == searchTab }?.second?.let { tv ->
+            scroll?.post { scroll.smoothScrollTo(maxOf(0, tv.left - dp(20)), 0) }
         }
     }
 
-    /** The chosen tab in the ink on the thumb, the rest grey. */
-    private fun styleSearchTabs(animated: Boolean) {
-        val thumb = searchThumb ?: return
-        for ((i, pair) in searchTabs.withIndex()) {
-            val (tabId, icon) = pair
-            val on = tabId == searchTab
-            icon.setTint(if (on) Glass.textPrimary else Glass.textSecondary)
-            icon.solid = true
-            icon.isSelected = on
-            if (on) {
-                val x = (dp(3) + i * (searchPillW + dp(2))).toFloat()
-                val lp = thumb.layoutParams as FrameLayout.LayoutParams
-                if (animated && thumb.isLaidOut) thumb.animate().translationX(x - lp.leftMargin).setDuration(220)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(0.6f)).start()
-                else thumb.translationX = x - lp.leftMargin
-            }
-        }
+    private fun selectSearchTab(tabId: String) {
+        searchTab = tabId
+        styleSearchTabs()
+        if (searchQuery.isBlank()) {
+            // Tapping YouTube or Maps opens on its cards, as Gboard does.
+            showLanding(browse = tabId == "yt" || tabId == "maps")
+        } else submitSearch()
     }
 
     /** What a tab shows BEFORE anything is typed: the user's own recents
      *  (local, never uploaded) then trending / popular / nearby from the
-     *  server. Gboard never opens on a blank box. */
-    private fun showLanding() {
+     *  server. Gboard never opens on a blank box. [browse]: YouTube's and
+     *  Maps' rich cards (trending videos, places near you) over the keys. */
+    private fun showLanding(browse: Boolean = false) {
         val vertical = searchTab
+        if (searchResults != null) dismissSearchResults()
         // Three, like the website's landing; Contacts keeps no recents (a
         // name is not a search).
         val recents = if (vertical == "contacts") emptyList()
-            else com.arpit.glyf.store.SearchRecents.list(this, vertical).take(3)
+            else com.arpit.glyf.store.SearchRecents.list(this, vertical).take(SEARCH_ROWS)
             .map { q ->
                 BackendClient.SearchCard(
                     kind = "query", id = "recent-$q", title = q, url = "",
                     source = "recent")
             }
-        searchStatusView?.text = ""
-        // Even empty: the row forgets the last tab's chips.
+        searchStatus = ""
+        // Even empty: the card forgets the last tab's rows.
         showLandingRows(recents)
         if (vertical == "contacts") {
-            searchStatusView?.text =
-                if (com.arpit.glyf.store.Bridge.file(this, "contacts.json").exists())
-                    "Type a name"
+            searchStatus =
+                if (com.arpit.glyf.store.Bridge.file(this, "contacts.json").exists()) "Type a name"
                 else "Turn on Contacts search in the Glyf app"
+            showLandingRows(emptyList())
             return
+        }
+        if (browse) {
+            searchStatus = "Loading…"
+            showSearchResults(emptyList())
         }
         val lat = if (settings.has("lastLat")) settings.optDouble("lastLat") else null
         val lon = if (settings.has("lastLon")) settings.optDouble("lastLon") else null
@@ -1658,33 +1747,51 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             lon = lon?.takeIf { !it.isNaN() },
             country = settings.optString("region").takeIf { it.length == 2 },
             onCards = { answered, cards -> main.post {
-                if (answered != searchTab || searchQuery.isNotEmpty()) return@post
+                if (!searchActive || answered != searchTab || searchQuery.isNotEmpty()) return@post
+                val rich = cards.filter { it.kind != "query" }
+                if (browse && rich.isNotEmpty()) {
+                    // Trending videos, places around you: cards over the keys.
+                    searchStatus = ""
+                    showSearchResults(rich)
+                    return@post
+                }
+                if (searchResults != null) {
+                    // Nothing to show as cards: the keys and rows again.
+                    searchStatus = ""
+                    dismissSearchResults()
+                }
                 val seen = recents.map { it.title.lowercase() }.toSet()
-                val merged = recents + cards.filterNot { it.title.lowercase() in seen }
-                if (merged.isNotEmpty()) showLandingRows(merged)
+                val merged = recents + cards.filter { it.kind == "query" && it.title.lowercase() !in seen }
+                showLandingRows(merged)
             } },
-            onError = { },
+            onError = { main.post {
+                if (!searchActive || searchResults == null || searchQuery.isNotEmpty()) return@post
+                searchStatus = ""
+                dismissSearchResults()
+                showLandingRows(searchCards)
+            } },
         )
     }
 
     private fun renderQuery() {
         searchQueryView?.show(searchQuery)
+        searchClear?.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    /** Contacts filter as the name is typed: the matches show as chips over
+    /** Contacts filter as the name is typed: the matches show as rows over
      *  keys that stay live, so the next letter narrows them (iOS). */
     private fun searchQueryChanged() {
         if (searchTab != "contacts" || searchResults != null) return
         val q = searchQuery.trim()
         if (q.isEmpty()) { showLanding(); return }
         if (!com.arpit.glyf.store.Bridge.file(this, "contacts.json").exists()) {
+            searchStatus = "Turn on Contacts search in the Glyf app"
             showLandingRows(emptyList())
-            searchStatusView?.text = "Turn on Contacts search in the Glyf app"
             return
         }
         val rows = contactMatches(q)
+        searchStatus = if (rows.isEmpty()) "No contacts named “$q”" else ""
         showLandingRows(rows)
-        searchStatusView?.text = if (rows.isEmpty()) "No contacts named “$q”" else ""
     }
 
     /** The query last run, so a second Return on it closes Search. */
@@ -1696,18 +1803,18 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         lastSearchSubmitted = q
         if (searchTab == "contacts") {
             val rows = contactMatches(q)
-            if (rows.isEmpty()) {
-                searchStatusView?.text =
-                    if (com.arpit.glyf.store.Bridge.file(this, "contacts.json").exists())
-                        "No contacts named “$q”"
-                    else "Turn on Contacts search in the Glyf app"
-            } else showSearchResults(rows)
+            searchStatus = if (rows.isNotEmpty()) ""
+                else if (com.arpit.glyf.store.Bridge.file(this, "contacts.json").exists()) "No contacts named “$q”"
+                else "Turn on Contacts search in the Glyf app"
+            showLandingRows(rows)
             return
         }
-        dismissLanding()
-        searchStatusView?.text = "Searching…"
         val vertical = searchTab
         com.arpit.glyf.store.SearchRecents.record(this, q, vertical)
+        // The suggestions give way to "Searching…" until the results come.
+        if (searchResults != null) dismissSearchResults()
+        searchStatus = "Searching…"
+        showLandingRows(emptyList())
         val lat = if (settings.has("lastLat")) settings.optDouble("lastLat") else null
         val lon = if (settings.has("lastLon")) settings.optDouble("lastLon") else null
         BackendClient.search(
@@ -1723,15 +1830,22 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             onCards = { answered, cards -> main.post {
                 // A late reply from a tab the user already left must not
                 // replace what they are looking at now.
-                if (answered != searchTab) return@post
+                if (!searchActive || answered != searchTab) return@post
                 // Places near you need to know where you are: the app asks.
                 val nowhere = vertical == "maps" && lat?.takeIf { !it.isNaN() } == null
-                searchStatusView?.text = if (cards.isEmpty()) {
-                    if (nowhere) "Turn on Nearby search in the Glyf app" else "Nothing found"
-                } else ""
-                if (cards.isNotEmpty()) showSearchResults(cards)
+                if (cards.isEmpty()) {
+                    searchStatus = if (nowhere) "Turn on Nearby search in the Glyf app" else "Nothing found"
+                    showLandingRows(emptyList())
+                } else {
+                    searchStatus = ""
+                    showSearchResults(cards)
+                }
             } },
-            onError = { message -> main.post { searchStatusView?.text = message } },
+            onError = { message -> main.post {
+                if (!searchActive) return@post
+                searchStatus = message
+                showLandingRows(emptyList())
+            } },
         )
     }
 
@@ -1764,119 +1878,110 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         return out
     }
 
-    private val searchChipsHeight get() = dp(40)
-
-    /** The 40dp row under the search row (index 1, over the keys): the
-     *  suggestion chips, or in their place the status line ("Searching…",
-     *  "Nothing found", "Type a name"), 12.5 grey, 16dp in (iOS). */
-    private fun ensureSearchChipsRow(): android.widget.HorizontalScrollView {
-        searchChipsScroll?.let { return it }
-        val frame = FrameLayout(this)
-        val scroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            clipToPadding = false
+    /** The card's rows over the box: up to three searches (clock for a
+     *  recent, magnifier for a trending one; ↖ puts one in the box to
+     *  change) or contacts, newest nearest the box as Gboard reads them; with
+     *  none, the status ("Searching…", "Nothing found") in a row's place. */
+    private fun showLandingRows(cards: List<BackendClient.SearchCard>) {
+        val rows = searchRows ?: return
+        searchCards = cards
+        rows.removeAllViews()
+        val shown = cards.filter { it.kind == "query" || it.kind == "contact" }.take(SEARCH_ROWS)
+        if (shown.isEmpty() && searchStatus.isNotEmpty()) {
+            rows.addView(TextView(this).apply {
+                text = searchStatus
+                Glass.style(this, 15f, Glass.REGULAR, Glass.textSecondary)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(48), 0, dp(12), 0)
+                setTag(com.arpit.glyf.R.id.qa_id, "search:status")
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+            rows.addView(cardLine(dp(48)))
         }
-        frame.addView(scroll, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val status = TextView(this).apply {
-            Glass.style(this, 12.5f, Glass.REGULAR, Glass.textSecondary)
-            gravity = Gravity.CENTER_VERTICAL
-            maxLines = 1
-            setTag(com.arpit.glyf.R.id.qa_id, "search:status")
+        for ((i, c) in shown.withIndex().reversed()) {
+            rows.addView(searchRow(c, i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+            rows.addView(cardLine(dp(48)))
         }
-        frame.addView(status, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            leftMargin = dp(16); rightMargin = dp(16)
-        })
-        root.addView(frame, 1, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, searchChipsHeight))
-        searchChipsRow = frame
-        searchChipsScroll = scroll
-        searchStatusView = status
-        return scroll
+        searchLanding = if (shown.isEmpty()) null else rows
     }
 
-    /** Suggestions as one row of chips side by side, so the keys stay where
-     *  they are: a recent or trending search runs when tapped, a contact
-     *  goes into the message. iOS's chips: 30dp pills of the key colour, an
-     *  11 semibold mark (clock, trend arrow, phone, envelope), 13.5 medium. */
-    private fun showLandingRows(cards: List<BackendClient.SearchCard>) {
-        val row = ensureSearchChipsRow()
-        row.removeAllViews()
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(4), 0)
-        }
-        for ((i, c) in cards.take(12).withIndex()) {
-            val glyph = when {
-                c.kind == "contact" -> if (c.url.contains("@")) "envelope" else "phone"
-                c.source == "recent" -> "clock"
-                else -> "trend"
+    /** One row: the mark, the words, ↖ to put a search in the box. */
+    private fun searchRow(c: BackendClient.SearchCard, i: Int): View {
+        val row = FrameLayout(this).apply {
+            setTag(com.arpit.glyf.R.id.qa_id, "search:row:$i")
+            contentDescription = c.title
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed),
+                    android.graphics.drawable.ColorDrawable(Glass.fillField))
             }
-            list.addView(TextView(this).apply {
-                text = if (c.kind == "contact") "${c.title} · ${c.url}" else c.title
-                Glass.style(this, 13.5f, Glass.MEDIUM)
-                maxLines = 1
-                maxWidth = dp(230)
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL
-                setCompoundDrawablesRelativeWithIntrinsicBounds(
-                    ToolIcon(this@GlyfIME, glyph, Glass.textSecondary).apply {
-                        solid = true; weight = 2f; scale = 0.72f
-                    }.asDrawable(dp(15)), null, null, null)
-                compoundDrawablePadding = dp(5)
-                setPadding(dp(11), 0, dp(12), 0)
-                background = Glass.pill(Glass.surfaceCard)
-                setTag(com.arpit.glyf.R.id.qa_id, "search:row:$i")
-                contentDescription = c.title
-                setOnClickListener { insertResult(c) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30))
-                .apply { rightMargin = dp(8) })
+            setOnClickListener { insertResult(c) }
         }
-        row.addView(list, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
-        row.scrollTo(0, 0)
-        searchLanding = list
-        // Chips take the row; the status line gives way to them.
-        if (cards.isNotEmpty()) searchStatusView?.text = ""
+        val glyph = when {
+            c.kind == "contact" -> if (c.url.contains("@")) "envelope" else "phone"
+            c.source == "recent" -> "clock"
+            else -> "search"
+        }
+        row.addView(ToolIcon(this, glyph, Glass.textSecondary).apply {
+            solid = true; weight = 1.6f; scale = if (glyph == "clock") 0.82f else 0.95f
+        }, FrameLayout.LayoutParams(dp(44), FrameLayout.LayoutParams.MATCH_PARENT).apply { leftMargin = dp(4) })
+        row.addView(TextView(this).apply {
+            text = if (c.kind == "contact") "${c.title} · ${c.url}" else c.title
+            Glass.style(this, 16f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            leftMargin = dp(48); rightMargin = dp(48)
+        })
+        if (c.kind != "contact") row.addView(ToolIcon(this, "arrowupleft", Glass.textSecondary).apply {
+            solid = true; weight = 1.5f; scale = 0.9f
+            contentDescription = "Edit search"
+            setTag(com.arpit.glyf.R.id.qa_id, "search:fill:$i")
+            setOnClickListener {
+                searchQuery = c.title + " "
+                renderQuery()
+                if (searchResults != null) dismissSearchResults()
+            }
+        }, FrameLayout.LayoutParams(dp(44), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+        return row
     }
 
     private fun dismissLanding() {
-        searchChipsScroll?.removeAllViews()
+        searchRows?.removeAllViews()
         searchLanding = null
     }
 
-    /** Results replace the chips and the keys (ABC returns them): the same
-     *  height, so the keyboard stays put. iOS's result cards: the key
-     *  colour, 15 corners, a 1dp hairline, 10dp in and 4dp apart. */
+    /** Cards over the keys' place (results, or what YouTube and Maps open
+     *  on), the card down to its box, ABC and ⌫ at the foot (Gboard's). */
     private fun showSearchResults(cards: List<BackendClient.SearchCard>) {
-        dismissSearchResults()
+        val keysH = keyboard.height.takeIf { it > 0 } ?: searchKeysHeight
+        searchResults?.let { root.removeView(it) }
+        searchResults = null
+        if (keyboard.visibility == View.VISIBLE) searchKeysHeight = keysH
         dismissLanding()
-        val keysHeight = keyboard.height + searchChipsHeight
-        searchChipsRow?.visibility = View.GONE
+        searchCards = cards
         keyboard.visibility = View.GONE
-        searchAbc?.visibility = View.VISIBLE
-        relayoutSearchQuery()
+        searchQueryView?.active = false
+        // What cards add to the keyboard: a little taller than the keys.
+        val panelH = searchKeysHeight + dp(40) - dp(8)
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(10))
-        }
         val theme = SearchCards.Theme(
             ink = Glass.textPrimary, card = Glass.surfaceCard,
             soft = Glass.textSecondary, dp = ::dp, dark = chromeDark)
         val backendURL = settings.optString("backendURL")
         searchResultCount = cards.size
-        // Shorts land on a sideways shelf of tall 9:16 cards, not the list.
-        if (searchTab == "shorts" && cards.any { it.kind == "short" }) {
-            val shelfH = keysHeight - dp(14)
+        val body: View
+        if (searchStatus.isNotEmpty() && cards.isEmpty()) {
+            body = TextView(this).apply {
+                text = searchStatus
+                Glass.style(this, 15f, Glass.REGULAR, Glass.textSecondary)
+                gravity = Gravity.CENTER
+                setTag(com.arpit.glyf.R.id.qa_id, "search:status")
+            }
+        } else if (searchTab == "shorts" && cards.any { it.kind == "short" }) {
+            // Shorts land on a sideways shelf of tall 9:16 cards, not the list.
+            val shelfH = panelH - dp(42) - dp(14)
             val shelf = android.widget.HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -1884,7 +1989,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(10), 0, dp(10), 0)
+                setPadding(dp(10), dp(4), dp(10), 0)
             }
             for ((i, c) in cards.withIndex()) {
                 val v = SearchCards.shortCard(this, c, theme, shelfH) { tapped -> insertResult(tapped) }
@@ -1894,52 +1999,71 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 })
             }
             shelf.addView(row)
-            panel.addView(shelf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, shelfH).apply {
-                topMargin = dp(4)
-            })
-            root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, keysHeight))
-            searchResults = panel
-            return
+            body = shelf
+        } else {
+            val scroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+            }
+            val list = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(2), 0, dp(6))
+            }
+            for ((i, c) in cards.withIndex()) {
+                val v = SearchCards.view(this, c, theme, backendURL) { tapped -> insertResult(tapped) }
+                v.setTag(com.arpit.glyf.R.id.qa_id, "search:card:$i")
+                list.addView(v, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(SearchCards.height(c.kind))).apply {
+                    setMargins(dp(10), dp(4), dp(10), dp(4))
+                })
+            }
+            // Maps drawn from OpenStreetMap carry its credit, once, under the list.
+            if (cards.any { it.thumb?.startsWith("/search/staticmap") == true }) {
+                list.addView(TextView(this).apply {
+                    text = "Maps © OpenStreetMap contributors · Geoapify"
+                    Glass.style(this, 11f, Glass.REGULAR, Glass.textSecondary)
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26)))
+            }
+            scroll.addView(list)
+            body = scroll
         }
-        for ((i, c) in cards.withIndex()) {
-            val v = SearchCards.view(this, c, theme, backendURL) { tapped -> insertResult(tapped) }
-            v.setTag(com.arpit.glyf.R.id.qa_id, "search:card:$i")
-            list.addView(v, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(SearchCards.height(c.kind))).apply {
-                setMargins(dp(10), dp(4), dp(10), dp(4))
-            })
-        }
-        // Maps drawn from OpenStreetMap carry its credit, once, under the list.
-        if (cards.any { it.thumb?.startsWith("/search/staticmap") == true }) {
-            list.addView(TextView(this).apply {
-                text = "Maps © OpenStreetMap contributors · Geoapify"
-                Glass.style(this, 11f, Glass.REGULAR, Glass.textSecondary)
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26)))
-        }
-        scroll.addView(list)
-        panel.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(panel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, keysHeight))
+        panel.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Gboard's foot under the cards: ABC back to the keys, ⌫ for the message.
+        val foot = FrameLayout(this)
+        foot.addView(TextView(this).apply {
+            text = "ABC"
+            Glass.style(this, 17f, Glass.MEDIUM)
+            gravity = Gravity.CENTER
+            setTag(com.arpit.glyf.R.id.qa_id, "search:abc")
+            setOnClickListener { backToLanding() }
+        }, FrameLayout.LayoutParams(dp(64), FrameLayout.LayoutParams.MATCH_PARENT).apply { leftMargin = dp(8) })
+        foot.addView(ToolIcon(this, "delete", Glass.textPrimary).apply {
+            solid = true; weight = 1.6f; scale = 1.1f
+            contentDescription = "Delete"
+            setTag(com.arpit.glyf.R.id.qa_id, "search:delete")
+            setOnClickListener { deleteHostCharacter() }
+        }, FrameLayout.LayoutParams(dp(48), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply { rightMargin = dp(8) })
+        panel.addView(foot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
+        root.addView(panel, root.indexOfChild(keyboard), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, panelH))
         searchResults = panel
     }
 
-    /** The query sits after ABC while results show, after the tabs otherwise. */
-    private fun relayoutSearchQuery() {
-        val q = searchQueryView ?: return
-        val abcOn = searchAbc?.visibility == View.VISIBLE
-        val n = searchTabs.size.coerceAtLeast(1)
-        val trackW = searchPillW * n + dp(2) * (n - 1) + dp(3) * 2
-        val x = dp(34) + trackW + dp(6) + (if (abcOn) dp(46) else 0)
-        q.layoutParams = (q.layoutParams as FrameLayout.LayoutParams).apply {
-            leftMargin = x
-            width = maxOf(dp(60), resources.displayMetrics.widthPixels - dp(40) - dp(6) - x)
-        }
+    /** The keys' height when they were last on screen: cards take as much. */
+    private var searchKeysHeight = 0
+
+    /** ⌫ under the cards: the message loses one character, as on Gboard. */
+    private fun deleteHostCharacter() {
+        val ic = currentInputConnection ?: return
+        val tail = ic.getTextBeforeCursor(16, 0)?.toString() ?: ""
+        if (tail.isEmpty()) return
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(tail)
+        val last = it.last()
+        val prev = it.previous()
+        ic.deleteSurroundingText(if (prev == java.text.BreakIterator.DONE) 1 else last - prev, 0)
     }
 
-    /** A tapped result lands in the host field, formatted per the user's
-     *  paste style. Contacts are a bare phone/email, not a link. */
     /** When the keyboard itself last wrote a search result into the field,
      *  so the caret move that causes isn't taken for a tap in the field. */
     private var lastSearchWrite = 0L
@@ -1958,14 +2082,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         leaveSearchForHostTap()
     }
 
+    /** A tapped result lands in the host field, formatted per the user's
+     *  paste style. Contacts are a bare phone/email, not a link. */
     private fun insertResult(c: BackendClient.SearchCard) {
         lastSearchWrite = android.os.SystemClock.uptimeMillis()
         // A suggestion is not something to paste — it runs the search.
         if (c.kind == "query") {
             searchQuery = c.title
             renderQuery()
-            dismissLanding()
-            dismissSearchResults()
             submitSearch()
             return
         }
@@ -1980,18 +2104,21 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private fun dismissSearchResults() {
         searchResults?.let { root.removeView(it) }
         searchResults = null
-        searchChipsRow?.visibility = View.VISIBLE
         keyboard.visibility = View.VISIBLE
-        if (searchAbc?.visibility == View.VISIBLE) {
-            searchAbc?.visibility = View.GONE
-            relayoutSearchQuery()
-        }
+        searchQueryView?.active = true
     }
 
-    /** ABC returns you to suggestions, never to an empty panel. */
+    /** ABC (or the box tapped over cards): the keys again, over suggestions. */
     private fun backToLanding() {
         dismissSearchResults()
         showLanding()
+    }
+
+    /** ✕ in the box: an empty query and the suggestions again. */
+    private fun startSearchOver() {
+        searchQuery = ""
+        renderQuery()
+        backToLanding()
     }
 
     private fun exitSearch() {
@@ -1999,17 +2126,17 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         lastSearchSubmitted = null
         dismissLanding()
         dismissSearchResults()
-        searchChipsRow?.let { root.removeView(it) }
-        searchChipsRow = null
-        searchChipsScroll = null
-        searchStatusView = null
         searchStrip?.let { root.removeView(it) }
         searchStrip = null
         searchQueryView = null
-        searchThumb = null
+        searchClear = null
+        searchRows = null
         searchTabs = emptyList()
-        searchAbc = null
+        searchTabsScroll = null
+        searchCards = emptyList()
+        searchStatus = ""
         toolbar.visibility = View.VISIBLE
+        setReturnFace(null)
         syncAutoShift()
     }
 
@@ -2066,6 +2193,18 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             typeIntoStrip(id, char, barPrompt, { barPrompt = it; barPromptView?.show(it); styleBarRun() }) {
                 runBarPrompt()
             }
+            return
+        }
+        // Translate's box: the translation follows the words into the
+        // message; Return closes and leaves it there.
+        if (translateCard != null) {
+            if (translatePicking != null) return
+            typeIntoStrip(id, char, translateBox, { translateBox = it; translateBoxChanged() }) { exitTranslate() }
+            return
+        }
+        // Shorten link's box: Return shortens.
+        if (shortenCard != null) {
+            typeIntoStrip(id, char, shortenText, { shortenText = it; shortenChanged() }) { submitShorten() }
             return
         }
         if (vaultEditActive) {
@@ -2167,7 +2306,6 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             }
             id == "space" -> {
                 handleSpace(ic)
-                translateDraftChanged()
                 // Gboard's: "at 5 pm", a space after numbers brings the letters back.
                 if (keyboard.mode != Mode.LETTERS) {
                     keyboard.mode = Mode.LETTERS
@@ -2193,7 +2331,6 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 if (action == 0 || !ic.performEditorAction(action)) ic.commitText("\n", 1)
                 syncAutoShift()
                 updateSuggestions()
-                translateDraftChanged()
             }
             id == "shift" -> {
                 keyboard.shiftTapped()
@@ -2396,7 +2533,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         if (searchActive) {
             val view = when {
                 searchResults != null -> TourCoach.SearchView.Results(searchResultCount)
-                searchStatusView?.text?.toString() == "Searching…" -> TourCoach.SearchView.Loading
+                searchStatus == "Searching…" -> TourCoach.SearchView.Loading
                 searchLanding != null -> TourCoach.SearchView.Landing(searchLanding?.childCount ?: 0)
                 else -> TourCoach.SearchView.Typing
             }
@@ -2408,7 +2545,9 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 working = findQaView("act:cancel", panel) != null,
                 options = findQaView("act:option:*", panel) != null)
         }
-        translateStrip?.let { return TourCoach.Panel.Translate(translateResult.isNotEmpty(), translateTarget) }
+        if (translateCard != null) return if (translatePicking != null) TourCoach.Panel.TranslatePick
+            else TourCoach.Panel.Translate(translateWritten.isNotEmpty(), translateChoice.to)
+        if (shortenCard != null) return TourCoach.Panel.Other("shorten:close")
         if (barActive) return TourCoach.Panel.Other("bar:close")
         if (vaultEditActive) return TourCoach.Panel.Other("vaultedit:close")
         val panel = featurePanel ?: return TourCoach.Panel.None
@@ -2449,12 +2588,18 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             return
         }
         val text = TourCoach.autotype(state) ?: return
-        val key = "${state.step}:field:${System.identityHashCode(translateStrip)}"
+        val key = "${state.step}:field:${System.identityHashCode(translateCard)}"
         if (tourTyped == key) return
         tourTyped = key
+        // Sofía's reply goes into Translate's box; the translation lands in the chat.
+        if (panel is TourCoach.Panel.Translate) {
+            typeForTour(text, { letter ->
+                if (translateCard != null && translatePicking == null) { translateBox += letter; translateBoxChanged() }
+            })
+            return
+        }
         typeForTour(text, { letter -> currentInputConnection?.commitText(letter, 1) }) {
             updateSuggestions()
-            translateDraftChanged()
         }
     }
 
@@ -2537,7 +2682,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // The cursor moved without a key (a tap in the field): suggest for
         // wherever it landed. Every commit lands here too, so it goes
         // through the same settle as the keys, never a pass per keystroke.
-        if (glideCursor < 0 && !searchActive && !barActive && !vaultEditActive) scheduleSuggestions()
+        if (glideCursor < 0 && !searchActive && !barActive && !vaultEditActive && !toolBoxActive) scheduleSuggestions()
     }
 
     /** How many UTF-16 units the last [count] words before the cursor take,
@@ -2592,7 +2737,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     override fun onCursorMove(graphemes: Int) {
         // In the keyboard's own strips the keys append to our text; there is
         // no host cursor to move.
-        if (searchActive || barActive || vaultEditActive) return
+        if (searchActive || barActive || vaultEditActive || toolBoxActive) return
         val ic = currentInputConnection ?: return
         val window = 12 * abs(graphemes) + 12
         val before = ic.getTextBeforeCursor(window, 0)
@@ -2648,9 +2793,6 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private var barPromptView: InlineField? = null
     private var barRunView: FrameLayout? = null
     private var barInput: BarInput? = null
-    /** The chips row, once shown, keeps its room while the bar is open:
-     *  leaving the text out must not move the keys under the finger (iOS). */
-    private var barRowShown = false
 
     /** Same quick glyfs, same order, same titles as iOS GlyfCatalog. */
     /** The person's own glyfs, one tap each in the bar (as on iOS). */
@@ -2662,7 +2804,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     override fun onSpaceHoldOpenBar() {
         // A hold inside a strip, or in a password field, is just a space.
-        if (searchActive || barActive || vaultEditActive || isSecureField()) {
+        if (searchActive || barActive || vaultEditActive || toolBoxActive || isSecureField()) {
             onKey("space", null)
             return
         }
@@ -2711,80 +2853,52 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         barInput = collectBarInput()
         barActive = true
         barPrompt = ""
-        barRowShown = false
         // The prompt starts a sentence: capitals up, as iOS's bar opens.
         if (settings.optBoolean("autocapitalize", true) && keyboard.mode == Mode.LETTERS && !keyboard.shifted) {
             keyboard.shifted = true
             autoShifted = true
             keyboard.invalidate()
         }
+        if (translateCard != null) exitTranslate()
+        if (shortenCard != null) exitShorten()
         toolbar.visibility = View.GONE
         val strip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(strip, 0)
         barStrip = strip
+        setReturnFace(0)
         renderBar()
     }
 
-    /** Ask Glyf, iOS's GlyfBar: ✕ in the g key's box, the round prompt with
-     *  its sparkle where the tools were (the keys type into it) and the send
-     *  arrow inside its end. Under it, only when there is something for it:
-     *  the copied text the prompt will work on (tap to leave it out) and the
-     *  person's own glyfs. Answers open in the act panel. */
+    /** Ask Glyf, Gboard's card (iOS GlyfBar, 16 Dec): quick asks over the
+     *  box ("Reply to this", "Fix grammar"… or, with nothing typed, "Write a
+     *  birthday wish"…), the copied text it will work on (tap to leave it
+     *  out) and the person's own glyfs; "← ✦ Ask Glyf anything" the keys
+     *  type into, the send arrow at its end. Answers open in the act panel.
+     *  The card's height never changes, so the keys never move. */
     private fun renderBar() {
         val strip = barStrip ?: return
         strip.removeAllViews()
-        val w = resources.displayMetrics.widthPixels
-        val rowH = dp(stripDp)
-        val row = FrameLayout(this)
-        // iOS: the close is the g pill's box, 52 by 34 at 5 in, fillSoft with
-        // 10 corners; the prompt starts 6 after it and ends 6 from the edge.
-        val boxW = dp(52); val boxH = dp(34)
-        val top = (rowH - boxH) / 2
-        row.addView(FrameLayout(this).apply {
-            background = Glass.card(this@GlyfIME, Glass.fillSoft, radius = 10f)
-            setTag(com.arpit.glyf.R.id.qa_id, "bar:close"); contentDescription = "Close"
-            addView(ToolIcon(this@GlyfIME, "close", Glass.textPrimary).apply {
-                solid = true; weight = 1.9f; scale = 1.15f
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            setOnClickListener { exitBar() }
-        }, FrameLayout.LayoutParams(boxW, boxH).apply { leftMargin = dp(5); topMargin = top })
-        val left = dp(5) + boxW + dp(6)
-        val fieldW = maxOf(dp(80), w - left - dp(6))
-        val runD = boxH - dp(6)
-        val prompt = InlineField(this, "Ask Glyf", "ask").apply {
-            radiusDp = 17f
-            trailingDp = 38f
-            active = true
-            show(barPrompt)
-            setTag(com.arpit.glyf.R.id.qa_id, "bar:prompt"); contentDescription = "Ask Glyf"
-        }
-        row.addView(prompt, FrameLayout.LayoutParams(fieldW, boxH).apply {
-            leftMargin = left; topMargin = top
-        })
-        val run = FrameLayout(this).apply {
-            setTag(com.arpit.glyf.R.id.qa_id, "bar:run"); contentDescription = "Ask"
-            addView(ToolIcon(this@GlyfIME, "arrowup", Glass.textSecondary).apply {
-                solid = true; weight = 2.3f; scale = 0.74f
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            setOnClickListener { runBarPrompt() }
-        }
-        row.addView(run, FrameLayout.LayoutParams(runD, runD).apply {
-            leftMargin = left + fieldW - runD - dp(3); topMargin = top + (boxH - runD) / 2
-        })
-        strip.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH))
-        barPromptView = prompt
-        barRunView = run
-        styleBarRun()
-
-        // iOS's chips: 32 tall on the key colour, 16 corners, 6 apart from 6 in.
+        val card = toolCardShell()
+        // iOS's chips: 32 tall on the field grey, 16 corners, 6 apart from 8 in.
         val chips = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        fun chip(title: String, id: String, onTap: () -> Unit) = TextView(this).apply {
+            text = title
+            Glass.style(this, 14f, Glass.MEDIUM)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(13), 0, dp(13), 0)
+            setTag(com.arpit.glyf.R.id.qa_id, id)
+            background = Glass.pill(Glass.fillField)
+            setOnClickListener { onTap() }
+        }
         val input = barInput
         val context = input?.text?.trim().orEmpty()
-        if (input != null && input.source != "empty" && context.isNotEmpty()) {
-            val copied = input.source == "clipboard"
+        val hasText = input != null && input.source != "empty" && context.isNotEmpty()
+        if (hasText) {
+            val copied = input!!.source == "clipboard"
             chips.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2792,7 +2906,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 setTag(com.arpit.glyf.R.id.qa_id, "bar:context")
                 contentDescription = if (copied) "Copied text, tap to leave it out"
                     else "Your text, tap to leave it out"
-                background = Glass.pill(Glass.surfaceCard)
+                background = Glass.pill(Glass.fillField)
                 addView(ToolIcon(this@GlyfIME, if (copied) "clipboard" else "edit", Glass.accentPrimary).apply {
                     solid = true; weight = 1.9f; scale = 0.72f
                 }, LinearLayout.LayoutParams(dp(16), dp(16)))
@@ -2814,29 +2928,48 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
                 }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { rightMargin = dp(6) })
         }
-        for ((glyfId, title) in myGlyfs()) {
-            chips.addView(TextView(this).apply {
-                text = title
-                Glass.style(this, 13.5f, Glass.SEMIBOLD)
-                gravity = Gravity.CENTER
-                setPadding(dp(13), 0, dp(13), 0)
-                setTag(com.arpit.glyf.R.id.qa_id, "chip:$glyfId")
-                background = Glass.pill(Glass.surfaceCard)
-                setOnClickListener { runFromBar(glyfId, emptyMap(), title) }
+        // Quick asks: on the text when there is some, else a start.
+        for (ask in QuickAsks.asks(hasText)) {
+            chips.addView(chip(ask, "bar:ask:$ask") {
+                runFromBar("custom.prompt", mapOf("prompt" to ask), ask)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { rightMargin = dp(6) })
         }
-        if (chips.childCount > 0 || barRowShown) {
-            barRowShown = true
-            strip.addView(android.widget.HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                clipToPadding = false
-                // iOS: the chips 2 above the row's middle.
-                setPadding(dp(6), 0, dp(6), dp(4))
-                addView(chips, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+        // The person's own glyfs, one tap each.
+        for ((glyfId, title) in myGlyfs()) {
+            chips.addView(chip(title, "chip:$glyfId") { runFromBar(glyfId, emptyMap(), title) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { rightMargin = dp(6) })
         }
+        card.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            setPadding(dp(8), 0, dp(8), 0)
+            addView(chips, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        card.addView(cardLine())
+        val prompt = InlineField(this, "Ask Glyf anything", "ask").apply {
+            active = true
+            show(barPrompt)
+            setTag(com.arpit.glyf.R.id.qa_id, "bar:prompt"); contentDescription = "Ask Glyf"
+        }
+        val run = FrameLayout(this).apply {
+            setTag(com.arpit.glyf.R.id.qa_id, "bar:run"); contentDescription = "Ask"
+            addView(ToolIcon(this@GlyfIME, "arrowup", Glass.textSecondary).apply {
+                solid = true; weight = 2.3f; scale = 0.74f
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            setOnClickListener { runBarPrompt() }
+        }
+        val runBox = FrameLayout(this).apply {
+            addView(run, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+        }
+        card.addView(cardBoxRow(prompt, "bar:close", "Close", { exitBar() }, runBox, dp(36)),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        strip.addView(cardHolder(card), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT))
+        barPromptView = prompt
+        barRunView = run
+        styleBarRun()
     }
 
     /** The send arrow: the ink once there is something to ask, else the
@@ -2896,6 +3029,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         barPromptView = null
         barRunView = null
         toolbar.visibility = View.VISIBLE
+        setReturnFace(null)
         syncAutoShift()
     }
 
@@ -2983,8 +3117,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  the strip. True when shown. */
     private fun updateSmartChip(before: String): Boolean {
         val smartKinds = setOf("smart", "pay", "buy", "action", "event", "booking", "trade")
-        if (searchActive || barActive || vaultEditActive || overlay != null || featurePanel != null ||
-            isSecureField() || translateStrip != null) {
+        if (searchActive || barActive || vaultEditActive || toolBoxActive || overlay != null || featurePanel != null ||
+            isSecureField() || toolBoxActive) {
             if (stripChipKind in smartKinds) hideStripChip()
             return false
         }
@@ -3347,7 +3481,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val text = com.arpit.glyf.store.ClipboardStore.clipText(this)?.trim().orEmpty()
         // The parity shots hold the clipboard as seeded (debug "cliphold"):
         // what the Mac copies meanwhile must not put a paste chip in them.
-        val busy = searchActive || barActive || vaultEditActive || overlay != null ||
+        val busy = searchActive || barActive || vaultEditActive || toolBoxActive || overlay != null ||
             featurePanel != null || isSecureField() || qaClipHeld || !allows("stripChips")
         val fresh = stamp > 0 && System.currentTimeMillis() - stamp < (StripPolicy.PASTE_FRESH * 1000).toLong() &&
             stamp != imePrefs.getLong("clipDone", -1)
@@ -4711,14 +4845,14 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         // they sit right before the cursor.
         voiceSpan?.let { span ->
             val b = currentInputConnection?.getTextBeforeCursor(span.length + 8, 0)?.toString() ?: ""
-            if (!searchActive && !barActive && !vaultEditActive && overlay == null && featurePanel == null &&
+            if (!searchActive && !barActive && !vaultEditActive && !toolBoxActive && overlay == null && featurePanel == null &&
                 !isSecureField() && voiceChipHolds(b)) {
                 if (stripChipKind == "voice" && stripChip?.tag == "polishing") return
                 if (showVoiceChip()) return
             } else hideVoiceChip()
         }
         if (showGlideStrip()) return
-        if (searchActive || barActive || vaultEditActive || overlay != null) { showSuggestions(emptyList()); return }
+        if (searchActive || barActive || vaultEditActive || toolBoxActive || overlay != null) { showSuggestions(emptyList()); return }
         val policy = typingPolicy()
         val ic = currentInputConnection
         if (ic == null || !settings.optBoolean("candidates", true)) {
@@ -5066,7 +5200,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     /** Field-aware autocap, the Android way: getCursorCapsMode already
      *  honors the editor's cap flags — Apple-parity for free. */
     private fun syncAutoShift() {
-        if (searchActive || barActive || vaultEditActive) return
+        if (searchActive || barActive || vaultEditActive || toolBoxActive) return
         if (keyboard.mode != Mode.LETTERS) return
         if (!settings.optBoolean("autocapitalize", true)) {
             // Turned off: a shift the board put on by itself is let go too
@@ -5183,7 +5317,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private fun showGlideStrip(): Boolean {
         val strip = glideStrip ?: return false
         val ic = currentInputConnection
-        if (ic == null || searchActive || barActive || vaultEditActive || overlay != null ||
+        if (ic == null || searchActive || barActive || vaultEditActive || toolBoxActive || overlay != null ||
             !settings.optBoolean("candidates", true) || strip.second.isEmpty() || anchorHere(ic) != strip.first) {
             glideStrip = null
             return false
@@ -5255,7 +5389,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     private var letterOddsCache: kotlin.Pair<String, Map<Int, Float>?>? = null
 
     override fun bindingsLive(): Boolean =
-        !searchActive && !barActive && !vaultEditActive && emojiBoard?.searchActive != true &&
+        !searchActive && !barActive && !vaultEditActive && !toolBoxActive && emojiBoard?.searchActive != true &&
             (featurePanel as? CalendarPanelView)?.typing == null && !isSecureField()
 
     override fun onBoundKeyHeld(char: String, glyfId: String) {
@@ -6733,16 +6867,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
      *  translate strip set to its language (iOS openRecommended). */
     private fun openRecommended(tool: String, query: String) {
         if (tool == "translate") {
-            if (translateStrip == null) runTranslateOnField()
-            translateForced = query
-            translateTarget = query
-            translateSource = ""
-            translateDraftChanged()
+            if (openTranslate()) translateInto(query)
             return
         }
         enterSearch()
         searchTab = when (tool) { "youtube" -> "yt"; "shorts" -> "shorts"; "maps" -> "maps"; else -> "web" }
-        styleSearchTabs(animated = false)
+        styleSearchTabs()
         searchQuery = query
         renderQuery()
         submitSearch()
@@ -7372,7 +7502,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     /** A new mail on the strip: a code to put in, or the mail to open. */
     private fun showTempMailChip(mail: TempMail) {
-        if (!::toolbar.isInitialized || searchActive || barActive || vaultEditActive || isSecureField()) return
+        if (!::toolbar.isInitialized || searchActive || barActive || vaultEditActive || toolBoxActive || isSecureField()) return
         val code = mail.code
         if (code != null) {
             showStripChip("tempmail", null, "$code · ${mail.from}", "Insert") {
@@ -7848,22 +7978,32 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
     }
 
     /** Toolbar translate — same as iOS: runs glyf.translate on the field. */
-    // MARK: Translate strip (iOS TranslationHUD twin)
+    // MARK: Translate, Gboard's card (iOS TranslatePanel, 16 Dec)
 
-    private var translateStrip: LinearLayout? = null
-    /** What Replace just put in; see applyTranslation. */
-    private var translateReplaced = ""
-    private var translateDir: TextView? = null
-    private var translateText: TextView? = null
-    private var translateReplace: TextView? = null
-    private var translateSource = ""
-    private var translateResult = ""
+    /** The card in the strip's place while Translate is open. */
+    private var translateCard: View? = null
+    private var translateCardBody: View? = null
+    private var translateChoice = TranslateLanguages.Choice(null, "Hindi")
     private var translateDetected: String? = null
-    private var translateTarget: String? = null
-    private var translateForced: String? = null
-    /** The end of the draft that was translated, as it stands in the field:
-     *  Replace swaps exactly this, never anything before it (iOS lastWindow). */
-    private var translateSpan = ""
+    /** What the keys typed into the card's box. */
+    private var translateBox = ""
+    private var translateBoxView: InlineField? = null
+    private var translateFromView: TextView? = null
+    private var translateToView: TextView? = null
+    private var translateSwapView: View? = null
+    private var translateSpinner: View? = null
+    /** The language list, over the keys, while one side is being picked
+     *  ("from" or "to"); null while typing. */
+    private var translatePicking: String? = null
+    private var translatePicker: View? = null
+    /** What the card last put in the message, replaced as the words change. */
+    private var translateWritten = ""
+    /** The words last sent to be translated. */
+    private var translateAsked = ""
+    private val translateLater = Runnable { requestTranslation(translateBox) }
+
+    /** Any of the typed tools' boxes takes the keys (Translate, Shorten link). */
+    private val toolBoxActive get() = translateCard != null || shortenCard != null
 
     /** The person's two languages: the phone's first, and the other one they
      *  type in (last detected), else the phone's next, else the region's. */
@@ -7878,196 +8018,458 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         return primary to (typed ?: names.drop(1).firstOrNull { it != primary } ?: fallback)
     }
 
-    /** Translate takes the strip's place, the way it does on iOS. */
+    private fun translateRecent(): List<String> {
+        val arr = settings.optJSONArray("translateRecent") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+    }
+
+    /** Every entry (the menu's tile, a key held for Translate, a recommended
+     *  action) opens the card; open already, it closes. */
     private fun runTranslateOnField() {
-        if (translateStrip != null) { exitTranslate(); return }
-        if (!allows("translateBar")) { showPaywall("translateBar"); return }
-        if (isSecureField()) return
+        if (translateCard != null) { exitTranslate(); return }
+        openTranslate()
+    }
+
+    /** Translate the way Gboard does it: "Detect language ⇄ Hindi" across the
+     *  top, each side a tap away from its list, "← Type or paste text" the
+     *  keys type into, and the translation written into the message as you
+     *  type, replacing the last one. ← or Return closes and leaves it. */
+    private fun openTranslate(): Boolean {
+        if (translateCard != null) return true
+        if (!allows("translateBar")) { showPaywall("translateBar"); return false }
+        if (isSecureField()) return false
         dismissFeaturePanel()
-        val strip = LinearLayout(this).apply {
+        if (searchActive) exitSearch()
+        if (barActive) exitBar()
+        if (shortenCard != null) exitShorten()
+        removeClipCard()
+        val pair = translatePair()
+        translateChoice = TranslateLanguages.Choice(
+            settings.optString("translateFrom").takeIf { it.isNotBlank() },
+            settings.optString("translateTo").takeIf { it.isNotBlank() } ?: pair.second)
+        if (translateChoice.from == translateChoice.to) translateChoice = translateChoice.copy(from = null)
+        translateDetected = null
+        translateBox = ""
+        translateWritten = ""
+        translateAsked = ""
+        translatePicking = null
+
+        val card = toolCardShell()
+        // Detect language ⇄ Hindi, each half a tap away from its list.
+        val langs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(4), 0)
         }
-        // iOS's translate bar (TranslationHUD): the direction in a pill of
-        // the key colour, the translation 17 semibold on one line (its end
-        // in view), Replace in iMessage blue, and a quiet ✕.
-        val dir = TextView(this).apply {
-            text = "Translate"
-            Glass.style(this, 13f, Glass.SEMIBOLD)
+        fun side(id: String, onTap: () -> Unit) = TextView(this).apply {
+            Glass.style(this, 15.5f, Glass.MEDIUM)
             gravity = Gravity.CENTER
             maxLines = 1
-            setPadding(dp(12), 0, dp(12), 0)
-            background = Glass.pill(Glass.surfaceCard)
-            setTag(com.arpit.glyf.R.id.qa_id, "hud:direction")
-            setOnClickListener { cycleTranslateTarget() }
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(6), 0, dp(6), 0)
+            setTag(com.arpit.glyf.R.id.qa_id, id)
+            setOnClickListener { onTap() }
         }
-        val text = TextView(this).apply {
-            text = "…"
-            Glass.style(this, 17f, Glass.SEMIBOLD)
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.START
+        val from = side("translate:from") { startTranslatePick("from") }
+        val to = side("translate:to") { startTranslatePick("to") }
+        val swap = ToolIcon(this, "swap", Glass.accentPrimary).apply {
+            solid = true; weight = 1.8f; scale = 1.05f
+            contentDescription = "Swap languages"
+            setTag(com.arpit.glyf.R.id.qa_id, "translate:swap")
+            setOnClickListener { swapTranslate() }
+        }
+        langs.addView(from, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        langs.addView(swap, LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.MATCH_PARENT))
+        langs.addView(to, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        card.addView(langs, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        card.addView(cardLine())
+        val box = InlineField(this, "Type or paste text").apply {
+            setTag(com.arpit.glyf.R.id.qa_id, "translate:box")
+            active = true
+        }
+        val spinner = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Glass.textSecondary)
+            visibility = View.INVISIBLE
+        }
+        val spin = FrameLayout(this).apply {
+            addView(spinner, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+        }
+        card.addView(cardBoxRow(box, "translate:close", "Close translate", { exitTranslate() }, spin, dp(28)),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        val holder = cardHolder(card).apply { setTag(com.arpit.glyf.R.id.qa_id, "translate:panel") }
+        toolbar.visibility = View.GONE
+        root.addView(holder, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT))
+        translateCard = holder
+        translateCardBody = card
+        translateBoxView = box
+        translateFromView = from
+        translateToView = to
+        translateSwapView = swap
+        translateSpinner = spinner
+        // The box starts in lowercase, as iOS's translateActivated does.
+        if (keyboard.shifted && autoShifted) {
+            keyboard.shifted = false
+            autoShifted = false
+            keyboard.invalidate()
+        }
+        setReturnFace(EditorInfo.IME_ACTION_DONE)
+        refreshTranslateLanguages()
+        return true
+    }
+
+    private fun refreshTranslateLanguages() {
+        val chevron = ToolIcon(this, "chevrondown", Glass.textPrimary).apply {
+            solid = true; weight = 2f; scale = 0.8f
+        }.asDrawable(dp(14))
+        translateFromView?.text = Glass.withTrailingIcon(
+            TranslateLanguages.fromTitle(translateChoice, translateDetected), chevron, dp(5))
+        translateToView?.text = Glass.withTrailingIcon(translateChoice.to,
+            ToolIcon(this, "chevrondown", Glass.textPrimary).apply { solid = true; weight = 2f; scale = 0.8f }
+                .asDrawable(dp(14)), dp(5))
+        translateBoxView?.hint = TranslateLanguages.placeholder(translateChoice)
+        // Detecting with nothing found yet: nothing to swap with.
+        val canSwap = translateChoice.from != null || translateDetected != null
+        translateSwapView?.isEnabled = canSwap
+        translateSwapView?.alpha = if (canSwap) 1f else 0.35f
+    }
+
+    private fun saveTranslateChoice() {
+        val c = translateChoice
+        if (c.from != null) settings.put("translateFrom", c.from) else settings.remove("translateFrom")
+        settings.put("translateTo", c.to)
+        SettingsStore.save(this, settings.toString())
+    }
+
+    private fun swapTranslate() {
+        val next = TranslateLanguages.swapped(translateChoice, translateDetected) ?: return
+        translateChoice = next
+        translateDetected = null
+        saveTranslateChoice()
+        refreshTranslateLanguages()
+        retranslate()
+    }
+
+    /** Translations go to [language] (a recommended action's "Spanish"). */
+    private fun translateInto(language: String) {
+        translateChoice = TranslateLanguages.Choice(
+            translateChoice.from.takeIf { it != language }, language)
+        saveTranslateChoice()
+        refreshTranslateLanguages()
+        retranslate()
+    }
+
+    /** One side's list over the keys: Detect language (from only), Recent,
+     *  All languages; the chosen one ticked in Glyf purple. */
+    private fun startTranslatePick(side: String) {
+        val holder = translateCard as? FrameLayout ?: return
+        translatePicking = side
+        val keysH = keyboard.height.takeIf { it > 0 } ?: dp(220)
+        val listH = keysH + holder.height - dp(42)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setTag(com.arpit.glyf.R.id.qa_id, "translate:list")
+        }
+        // The header: ‹ in a round button, then which side this is.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(8), 0)
-            // The direction pill grows ("Translate" → "English → Spanish")
-            // as the translation lands: fit again to the room left.
-            addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
-                if (r - l != oldR - oldL) fitTranslation(v as TextView, (v as TextView).text.toString())
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        header.addView(FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Glass.fillField) }
+            setTag(com.arpit.glyf.R.id.qa_id, "translate:pick:close"); contentDescription = "Back"
+            addView(ToolIcon(this@GlyfIME, "chevron", Glass.textPrimary).apply { solid = true; weight = 2.1f; scale = 0.8f },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            setOnClickListener { stopTranslatePick() }
+        }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        header.addView(TextView(this).apply {
+            text = if (side == "from") "Translate from" else "Translate to"
+            Glass.style(this, 16f, Glass.SEMIBOLD)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { leftMargin = dp(10) })
+        panel.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val chosen = if (side == "from") translateChoice.from else translateChoice.to
+        for (section in TranslateLanguages.sections(side == "from", translateRecent(), translatePair())) {
+            section.title?.let { t ->
+                list.addView(TextView(this).apply {
+                    text = t.uppercase()
+                    Glass.style(this, 12f, Glass.SEMIBOLD, Glass.textSecondary)
+                    gravity = Gravity.BOTTOM
+                    setPadding(dp(20), 0, dp(20), dp(4))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30)))
+            }
+            for (row in section.rows) {
+                val line = FrameLayout(this).apply {
+                    setTag(com.arpit.glyf.R.id.qa_id, "translate:lang:${row.language ?: "detect"}")
+                    contentDescription = row.title
+                    background = android.graphics.drawable.StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_pressed),
+                            android.graphics.drawable.ColorDrawable(Glass.fillField))
+                    }
+                    setOnClickListener { pickTranslateLanguage(side, row.language) }
+                }
+                line.addView(TextView(this).apply {
+                    text = row.title
+                    Glass.style(this, 16f)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), 0, dp(48), 0)
+                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                if (row.language == chosen) line.addView(ToolIcon(this, "check", Glass.accentPrimary).apply {
+                    solid = true; weight = 2f; scale = 1f
+                }, FrameLayout.LayoutParams(dp(44), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END)
+                    .apply { rightMargin = dp(8) })
+                list.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
             }
         }
-        val replace = TextView(this).apply {
-            this.text = "Replace"
-            Glass.style(this, 14f, Glass.SEMIBOLD, Glass.onAccent)
-            gravity = Gravity.CENTER
-            background = Glass.pill(Glass.accentPrimary)
-            alpha = 0.3f
-            setTag(com.arpit.glyf.R.id.qa_id, "hud:replace")
-            setOnClickListener { applyTranslation() }
+        panel.addView(ScrollView(this).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        main.removeCallbacks(translateLater)
+        translateBoxView?.active = false
+        holder.visibility = View.GONE
+        keyboard.visibility = View.GONE
+        root.addView(panel, root.indexOfChild(keyboard), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, listH + dp(42)))
+        translatePicker = panel
+    }
+
+    private fun stopTranslatePick() {
+        translatePicking = null
+        translatePicker?.let { root.removeView(it) }
+        translatePicker = null
+        translateCard?.visibility = View.VISIBLE
+        keyboard.visibility = View.VISIBLE
+        translateBoxView?.active = true
+    }
+
+    private fun pickTranslateLanguage(side: String, language: String?) {
+        translateChoice = TranslateLanguages.picked(translateChoice, side == "from", language, translatePair())
+        if (side == "from") translateDetected = null
+        if (language != null) settings.put("translateRecent",
+            org.json.JSONArray(TranslateLanguages.remembered(translateRecent(), language)))
+        saveTranslateChoice()
+        refreshTranslateLanguages()
+        stopTranslatePick()
+        retranslate()
+    }
+
+    /** The box changed under the keys: translated a moment after the typing
+     *  rests; emptied, what it wrote leaves the message too. */
+    private fun translateBoxChanged() {
+        translateBoxView?.show(translateBox)
+        main.removeCallbacks(translateLater)
+        if (translateBox.isBlank()) {
+            translateAsked = ""
+            translateSpinner?.visibility = View.INVISIBLE
+            if (translateWritten.isNotEmpty() && writeTranslation("", translateWritten) != null) translateWritten = ""
+            return
         }
-        val close = ToolIcon(this, "close", Glass.textSecondary).apply {
-            solid = true; weight = 2f; scale = 0.95f
-            setTag(com.arpit.glyf.R.id.qa_id, "hud:close"); contentDescription = "Close"
-            setOnClickListener { exitTranslate() }
-        }
-        strip.addView(dir, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)))
-        strip.addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        strip.addView(replace, LinearLayout.LayoutParams(dp(84), dp(30)))
-        strip.addView(close, LinearLayout.LayoutParams(dp(36), dp(34)))
-        toolbar.visibility = View.GONE
-        root.addView(strip, root.indexOfChild(toolbar),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(stripDp)))
-        translateStrip = strip
-        translateDir = dir
-        translateText = text
-        translateReplace = replace
-        translateForced = null
-        translateSource = ""
-        translateDraftChanged()
+        main.postDelayed(translateLater, 300)
     }
 
-    private fun exitTranslate() {
-        translateStrip?.let { root.removeView(it) }
-        translateStrip = null
-        translateSource = ""
-        translateResult = ""
-        toolbar.visibility = View.VISIBLE
+    private fun retranslate() {
+        translateAsked = ""
+        if (translateBox.isNotBlank()) requestTranslation(translateBox)
     }
 
-    /** What of a draft gets translated: all of it up to 280 characters,
-     *  else its end from the start of a sentence (or at least of a word), so
-     *  no word is cut in half (iOS TranslationHUD.window). */
-    private fun translateWindow(draft: String): String {
-        if (draft.length <= 280) return draft
-        var tail = draft.takeLast(280)
-        // Never half an emoji at the cut.
-        if (Character.isLowSurrogate(tail[0])) tail = tail.drop(1)
-        val sentence = Regex("""[.!?\n]\s+""").find(tail)?.range?.last?.plus(1)
-        if (sentence != null && sentence < tail.length) return tail.substring(sentence)
-        val space = tail.indexOf(' ')
-        return if (space >= 0) tail.substring(space + 1) else tail
-    }
-
-    /** Called on word commits: translate what is typed so far. */
-    private fun translateDraftChanged() {
-        if (translateStrip == null || isSecureField()) return
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: ""
-        val window = translateWindow(before)
-        val text = window.trim()
-        translateSpan = window
-        if (text.isEmpty() || text == translateSource || text == translateReplaced) return
-        translateReplaced = ""
-        translateSource = text
-        translateResult = ""
-        translateText?.let { fitTranslation(it, "…") }
-        translateReplace?.alpha = 0.3f
+    private fun requestTranslation(text: String) {
+        val typed = text.trim()
+        if (typed.isEmpty() || typed == translateAsked || translateCard == null) return
+        translateAsked = typed
+        translateSpinner?.visibility = View.VISIBLE
+        val target = translateChoice.to
+        // The space after the last word stays after its translation.
+        val trailing = if (text.lastOrNull()?.isWhitespace() == true) " " else ""
         val (primary, secondary) = translatePair()
         BackendClient.translate(settings.optString("backendURL"), settings.optString("deviceId"),
-            text, primary, secondary, translateForced) { result ->
+            typed, primary, secondary, target) { result ->
             main.post {
-                if (result == null || translateSource != text || translateStrip == null) return@post
-                translateDetected = result.detected
-                translateTarget = result.target
-                translateDir?.text = "${result.detected} → ${result.target}"
-                translateText?.let { fitTranslation(it, result.text) }
-                translateResult = result.text
-                translateReplace?.alpha = 1f
+                if (translateCard == null || translateAsked != typed || translateChoice.to != target) return@post
+                translateSpinner?.visibility = View.INVISIBLE
+                if (result == null) return@post
+                if (translateChoice.from == null && result.detected != "Unknown" && result.detected != translateDetected) {
+                    translateDetected = result.detected
+                    refreshTranslateLanguages()
+                }
                 if (result.detected != primary && result.detected != "Unknown" &&
                     settings.optString("translateOther") != result.detected) {
                     settings.put("translateOther", result.detected)
                     SettingsStore.save(this, settings.toString())
                 }
+                val out = result.text + trailing
+                val wrote = writeTranslation(out, translateWritten)
+                    // The message moved on (sent, or the caret went
+                    // elsewhere): start again from wherever it is now.
+                    ?: writeTranslation(out, "")
+                translateWritten = wrote ?: ""
+                tourAfterTranslation()
             }
         }
     }
 
-    private fun cycleTranslateTarget() {
-        val (primary, secondary) = translatePair()
-        val options = listOf(primary, secondary, "English", "Hindi", "Spanish", "French")
-            .distinct().filter { it != translateDetected }
-        if (options.isEmpty()) return
-        val current = translateTarget ?: options[0]
-        val next = options[(options.indexOf(current) + 1).mod(options.size)]
-        translateForced = next
-        translateTarget = next
-        translateDir?.text = "${translateDetected ?: "Translate"} → $next"
-        translateSource = ""
-        translateDraftChanged()
-    }
-
-    private fun applyTranslation() {
-        if (translateResult.isEmpty()) return
-        val ic = currentInputConnection ?: return
-        // Only what was translated goes, and only while it still ends the
-        // text: anything typed since, or before it, stays untouched.
-        val span = translateSpan
-        val before = ic.getTextBeforeCursor(span.length + 1, 0)?.toString() ?: ""
-        if (span.isEmpty() || !before.endsWith(span)) {
-            notice("The text changed since the translation")
-            return
-        }
-        // The space the draft ended on stays after the translation.
-        val trailing = span.takeLastWhile { it.isWhitespace() }
+    /** Puts [text] in the message where [previous] (what the card last
+     *  wrote) ends it: what went in, or null when the message no longer
+     *  ends with it. Never welded onto the word before it. */
+    private fun writeTranslation(text: String, previous: String): String? {
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(maxOf(previous.length + 1, 64), 0)?.toString() ?: ""
+        var out = text
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(span.length, 0)
-        ic.commitText(translateResult + trailing, 1)
+        if (previous.isNotEmpty()) {
+            if (!before.endsWith(previous)) { ic.endBatchEdit(); return null }
+            ic.deleteSurroundingText(previous.length, 0)
+            val rest = before.dropLast(previous.length)
+            if (out.isNotEmpty() && rest.isNotEmpty() && !rest.last().isWhitespace()) out = " $out"
+        } else if (out.isNotEmpty() && before.isNotEmpty() && !before.last().isWhitespace()) {
+            out = " $out"
+        }
+        if (out.isNotEmpty()) ic.commitText(out, 1)
         ic.endBatchEdit()
-        // The draft is now the translation: don't translate it back, and
-        // rest rather than show "…" as if waiting (iOS twin).
-        translateReplaced = translateResult.trim()
-        translateSource = ""
-        translateResult = ""
-        translateText?.text = ""
-        translateReplace?.alpha = 0.3f
+        return out
     }
 
-    /** The translation in the bar: one line at 17, shrinking to 14; then two
-     *  lines at 14 when they hold all of it; else one line at 14 with its
-     *  start cut, the newest words in view (iOS twin: TranslationHUD.fitText).
-     *  Beside the direction pill a 411 dp phone showed only "…emos a las 8!"
-     *  of "¡Nos vemos a las 8!". (Android's own autosize never shrinks an
-     *  ellipsized single line: it always "fits".) */
-    private fun fitTranslation(tv: TextView, s: String) {
-        tv.text = s
-        val room = tv.width - tv.paddingLeft - tv.paddingRight
-        if (room <= 0) { tv.post { if (tv.text.toString() == s) fitTranslation(tv, s) }; return }
-        val paint = android.text.TextPaint(tv.paint)
-        fun px(sp: Float) = android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
-        var sp = 17f
-        paint.textSize = px(sp)
-        while (sp > 14f && paint.measureText(s) > room) { sp -= 0.5f; paint.textSize = px(sp) }
-        val twoLines = paint.measureText(s) > room &&
-            android.text.StaticLayout.Builder.obtain(s, 0, s.length, paint, room).build().lineCount <= 2
-        if (twoLines) {
-            tv.isSingleLine = false
-            tv.maxLines = 2
-            tv.ellipsize = android.text.TextUtils.TruncateAt.END
-        } else {
-            tv.isSingleLine = true
-            tv.ellipsize = android.text.TextUtils.TruncateAt.START
+    /** ← or Return: done. The translation stays in the message. */
+    private fun exitTranslate() {
+        main.removeCallbacks(translateLater)
+        translatePicker?.let { root.removeView(it) }
+        translatePicker = null
+        translatePicking = null
+        translateCard?.let { root.removeView(it) }
+        translateCard = null
+        translateCardBody = null
+        translateBoxView = null; translateFromView = null; translateToView = null
+        translateSwapView = null; translateSpinner = null
+        translateBox = ""
+        translateWritten = ""
+        translateAsked = ""
+        keyboard.visibility = View.VISIBLE
+        toolbar.visibility = View.VISIBLE
+        setReturnFace(null)
+        syncAutoShift()
+        updateSuggestions()
+    }
+
+    /** The tour's coach looks again once a translation lands. */
+    private fun tourAfterTranslation() {
+        if (tourStep() != null) applyTourHint()
+    }
+
+    // MARK: Shorten link's box (iOS ShortenPanel, 16 Dec)
+
+    private var shortenCard: View? = null
+    private var shortenText = ""
+    private var shortenBoxView: InlineField? = null
+    private var shortenPaste: View? = null
+    private var shortenGo: TextView? = null
+
+    /** Shorten link with no link in the message: a box instead of a notice
+     *  (Arpit, 16 Dec: "open me a link shortener with a text box where I
+     *  can enter the link"). ← then the box, Paste or Shorten at its end; a
+     *  copied link is already in it. The short link goes into the message. */
+    private fun openShorten(prefill: String?) {
+        if (shortenCard != null) return
+        if (searchActive) exitSearch()
+        if (barActive) exitBar()
+        if (translateCard != null) exitTranslate()
+        removeClipCard()
+        shortenText = prefill.orEmpty()
+        val card = toolCardShell()
+        val box = InlineField(this, "Paste or type a link to shorten").apply {
+            setTag(com.arpit.glyf.R.id.qa_id, "shorten:box")
+            active = true
         }
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp)
+        val end = FrameLayout(this)
+        val paste = TextView(this).apply {
+            text = "Paste"
+            Glass.style(this, 15f, Glass.SEMIBOLD)
+            gravity = Gravity.CENTER
+            background = Glass.pill(Glass.fillField)
+            setTag(com.arpit.glyf.R.id.qa_id, "shorten:paste")
+            setOnClickListener {
+                val clip = com.arpit.glyf.store.ClipboardStore.clipText(this@GlyfIME)?.trim().orEmpty()
+                if (clip.isNotEmpty()) { shortenText = clip; shortenChanged() }
+            }
+        }
+        val go = TextView(this).apply {
+            text = "Shorten"
+            Glass.style(this, 15f, Glass.SEMIBOLD, Glass.onAccent)
+            gravity = Gravity.CENTER
+            background = Glass.pill(Glass.accentPrimary)
+            setTag(com.arpit.glyf.R.id.qa_id, "shorten:go")
+            setOnClickListener { submitShorten() }
+        }
+        end.addView(paste, FrameLayout.LayoutParams(dp(80), dp(36), Gravity.CENTER_VERTICAL or Gravity.END))
+        end.addView(go, FrameLayout.LayoutParams(dp(92), dp(36), Gravity.CENTER_VERTICAL or Gravity.END))
+        card.addView(cardBoxRow(box, "shorten:close", "Close", { exitShorten() }, end, dp(92)),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        val holder = cardHolder(card).apply { setTag(com.arpit.glyf.R.id.qa_id, "shorten:panel") }
+        dismissFeaturePanel()
+        toolbar.visibility = View.GONE
+        root.addView(holder, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT))
+        shortenCard = holder
+        shortenBoxView = box
+        shortenPaste = paste
+        shortenGo = go
+        // A link starts in lowercase.
+        if (keyboard.shifted) { keyboard.shifted = false; autoShifted = false; keyboard.invalidate() }
+        setReturnFace(EditorInfo.IME_ACTION_GO)
+        shortenChanged()
+    }
+
+    private fun shortenChanged() {
+        shortenBoxView?.show(shortenText)
+        val empty = shortenText.isEmpty()
+        shortenPaste?.visibility = if (empty) View.VISIBLE else View.GONE
+        shortenGo?.visibility = if (empty) View.GONE else View.VISIBLE
+        val ready = LinkShortener.typedLink(shortenText) != null && !shortening
+        shortenGo?.isEnabled = ready
+        shortenGo?.alpha = if (ready) 1f else 0.4f
+    }
+
+    /** Shorten (or Return). */
+    private fun submitShorten() {
+        val link = LinkShortener.typedLink(shortenText) ?: return
+        if (shortening) return
+        shortening = true
+        shortenGo?.text = "…"
+        shortenChanged()
+        Thread {
+            val short = LinkShortener.shorten(link)
+            main.post {
+                shortening = false
+                if (shortenCard == null) return@post
+                shortenGo?.text = "Shorten"
+                if (short == null) {
+                    // Said in the box, where the eyes are, not in a notice.
+                    shortenText = ""
+                    shortenBoxView?.hint = "Couldn't shorten that link. Try again"
+                    shortenChanged()
+                    return@post
+                }
+                exitShorten()
+                val ic = currentInputConnection ?: return@post
+                val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+                ic.commitText(if (before.isNotEmpty() && !before.last().isWhitespace()) " $short" else short, 1)
+                updateSuggestions()
+            }
+        }.start()
+    }
+
+    private fun exitShorten() {
+        shortenCard?.let { root.removeView(it) }
+        shortenCard = null
+        shortenBoxView = null; shortenPaste = null; shortenGo = null
+        shortenText = ""
+        toolbar.visibility = View.VISIBLE
+        setReturnFace(null)
+        syncAutoShift()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

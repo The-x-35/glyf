@@ -384,6 +384,33 @@ class ToolIcon(ctx: Context, private val kind: String, tint: Int) : View(ctx) {
                 c.drawLine(cx + dp(2.6f), cy - dp(6.6f), cx - dp(3.6f), cy, p)
                 c.drawLine(cx - dp(3.6f), cy, cx + dp(2.6f), cy + dp(6.6f), p)
             }
+            // SF chevron.down: a side of Translate's card opens its list.
+            "chevrondown" -> {
+                c.drawLine(cx - dp(4.6f), cy - dp(2.2f), cx, cy + dp(2.4f), p)
+                c.drawLine(cx, cy + dp(2.4f), cx + dp(4.6f), cy - dp(2.2f), p)
+            }
+            // SF arrow.left.arrow.right: Translate's swap.
+            "swap" -> {
+                c.drawLine(cx - dp(7f), cy - dp(3.2f), cx + dp(7f), cy - dp(3.2f), p)
+                c.drawLine(cx + dp(7f), cy - dp(3.2f), cx + dp(3.6f), cy - dp(6.6f), p)
+                c.drawLine(cx - dp(7f), cy + dp(3.2f), cx + dp(7f), cy + dp(3.2f), p)
+                c.drawLine(cx - dp(7f), cy + dp(3.2f), cx - dp(3.6f), cy + dp(6.6f), p)
+            }
+            // SF arrow.up.left: a suggestion into Search's box, to change it.
+            "arrowupleft" -> {
+                c.drawLine(cx + dp(5f), cy + dp(5f), cx - dp(5f), cy - dp(5f), p)
+                c.drawLine(cx - dp(5f), cy - dp(5f), cx + dp(2.2f), cy - dp(5f), p)
+                c.drawLine(cx - dp(5f), cy - dp(5f), cx - dp(5f), cy + dp(2.2f), p)
+            }
+            // SF checkmark: the chosen row of a list.
+            "check" -> {
+                val tick = Path().apply {
+                    moveTo(cx - dp(6.4f), cy + dp(0.4f))
+                    lineTo(cx - dp(2f), cy + dp(5f))
+                    lineTo(cx + dp(6.6f), cy - dp(5.4f))
+                }
+                c.drawPath(tick, p)
+            }
             // SF chevron.right: a row that goes somewhere.
             "chevronright" -> {
                 c.drawLine(cx - dp(2.6f), cy - dp(6.6f), cx + dp(3.6f), cy, p)

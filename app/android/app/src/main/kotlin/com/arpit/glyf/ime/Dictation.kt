@@ -35,6 +35,9 @@ class Dictation(
     private val onStopping: () -> Unit,
     private val onEnd: (heard: String?, note: String?) -> Unit,
     private val script: String? = null,
+    /** The language to hear ("hi-IN", picked on the strip's language
+     *  button); null = the phone's own. */
+    private val language: String? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val machine = VoiceMachine(
@@ -99,6 +102,12 @@ class Dictation(
             // The privacy policy says dictation is turned into text on the
             // phone: the phone's usual recognizer is asked to stay offline too.
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        // Hindi and the phone's other languages (Arpit, 16 Dec): the one
+        // picked on the strip, else the recognizer's own default.
+        if (!language.isNullOrBlank()) {
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             // Commas, full stops and capitals where the recognizer writes them
             // (the formatted text is the first of what it returns).

@@ -954,8 +954,9 @@ scenarios.push(
     await type("coffee");
     s = await state();
     const q2 = s.keys.q?.[1];
+    // Search runs on the return key now (Gboard's card, 16 Dec); an old build's go button still works.
     const go = find(s, v => v.id === "search:go");
-    if (go) await tapXY(go.x, go.y);
+    if (go) await tapXY(go.x, go.y); else if (s.keys.return) await tapXY(...s.keys.return);
     await waitFor(idStarts("search:card:"), 12000);
     const row3 = find(await state(), v => v.id === "search:close")?.y;
     await screenshot("S166-results");
@@ -982,8 +983,9 @@ scenarios.push(
     if (!maps) return { pass: false, note: "no Maps tab" };
     await tapXY(maps.x, maps.y);
     await type("coffee near me");
-    const go = find(await state(), v => v.id === "search:go");
-    if (go) await tapXY(go.x, go.y);
+    const st = await state();
+    const go = find(st, v => v.id === "search:go");
+    if (go) await tapXY(go.x, go.y); else if (st.keys.return) await tapXY(...st.keys.return);
     const card = await waitFor(idStarts("search:card:"), 12000);
     await sleep(3000);   // the pictures load
     await screenshot("S167-maps");

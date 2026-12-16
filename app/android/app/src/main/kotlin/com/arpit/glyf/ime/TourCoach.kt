@@ -29,6 +29,8 @@ object TourCoach {
         object Menu : Panel()
         data class Act(val working: Boolean, val options: Boolean) : Panel()
         data class Translate(val ready: Boolean, val target: String?) : Panel()
+        /** Translate's list of languages, picking where to translate to. */
+        object TranslatePick : Panel()
         /** The calendar, and whether New Event is open over it. */
         data class Calendar(val composing: Boolean) : Panel()
         /** Anything else that is open, and the control that closes it. */
@@ -100,7 +102,8 @@ object TourCoach {
 
     /** What the keyboard types into the field for you, given what is open. */
     fun autotype(s: State): String? = when {
-        s.step == "sofia:0" && s.panel is Panel.Translate && s.text.isEmpty() -> "see you tomorrow"
+        s.step == "sofia:0" && s.panel is Panel.Translate && s.panel.target == "Spanish" &&
+            s.text.isEmpty() -> "see you tomorrow"
         // The day is checked and the calendar closed: the plan gets typed,
         // and the strip offers it as an event.
         s.step == "investor:0" && s.panel == Panel.None && s.calendarSeen && s.text.isEmpty() -> INVESTOR_PLAN
@@ -188,13 +191,11 @@ object TourCoach {
                 val p = s.panel
                 when {
                     has(text, "mañana") -> null
-                    p is Panel.Translate -> when {
-                        p.ready -> Coach("hud:replace", "Replace")
-                        p.target != null && p.target != "Spanish" && matches(text, "^\\s*see you tomorrow\\s*$") ->
-                            Coach("hud:direction", "Spanish")
-                        text.isEmpty() || matches(text, "^\\s*see you tomorrow\\s*$") -> null
-                        else -> Coach("key:delete", "Delete")
-                    }
+                    // Translate is Gboard's card (16 Dec): Spanish on the right,
+                    // the keyboard types into the box, the translation lands in the chat.
+                    p == Panel.TranslatePick -> Coach("translate:lang:Spanish", "Spanish")
+                    p is Panel.Translate ->
+                        if (p.target != null && p.target != "Spanish") Coach("translate:to", "Spanish") else null
                     s.translateKey != null && p == Panel.None ->
                         Coach("key:${s.translateKey}", "Hold ${s.translateKey.uppercase()}")
                     p != Panel.None && p != Panel.Menu -> closer(p)
@@ -212,7 +213,7 @@ object TourCoach {
         Panel.Vault -> Coach("panel:back", "Close")
         Panel.Menu -> Coach("toolbar:glyf", "Close")
         is Panel.Act -> Coach(if (panel.working) "act:cancel" else "act:close", "Close")
-        is Panel.Translate -> Coach("hud:close", "Close")
+        is Panel.Translate, Panel.TranslatePick -> Coach("translate:close|translate:pick:close", "Close")
         // The g key is the panel's ✕ (the calendar's strip has no ‹).
         is Panel.Calendar -> Coach(if (panel.composing) "event:cancel" else "toolbar:glyf", "Close")
         is Panel.Other -> Coach(panel.close, "Close")

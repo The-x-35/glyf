@@ -26,11 +26,17 @@ class DictationStripView(
     private val palette: GlyfKeyboardView.KeyPalette,
     onCancel: () -> Unit,
     onDone: () -> Unit,
+    /** The language heard ("hi-IN"), on the button beside ✕; null hides it
+     *  (the phone offers one language only). */
+    language: String? = null,
+    /** One tap on the language button: the next of the person's languages. */
+    onLanguage: () -> Unit = {},
 ) : LinearLayout(ctx) {
 
     private val dot = LevelBars(ctx)
     private val line = TextView(ctx)
     private val done = TextView(ctx)
+    private val languageButton = TextView(ctx)
 
     init {
         orientation = HORIZONTAL
@@ -46,6 +52,18 @@ class DictationStripView(
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             setOnClickListener { onCancel() }
         }, LayoutParams(dp(52), dp(34)).apply { leftMargin = dp(5) })
+        // The language heard ("EN", "HI"), a tap away from the next one
+        // (iOS VoicePanel's language button, 16 Dec).
+        languageButton.apply {
+            Glass.style(this, 15f, Glass.SEMIBOLD)
+            gravity = Gravity.CENTER
+            background = Glass.pill(Glass.fillSoft)
+            setTag(R.id.qa_id, "voice:language")
+            setOnClickListener { onLanguage() }
+            visibility = if (language == null) GONE else VISIBLE
+        }
+        addView(languageButton, LayoutParams(dp(52), dp(34)).apply { leftMargin = dp(8) })
+        language?.let { setLanguage(it) }
         addView(dot, LayoutParams(dp(26), dp(24)).apply { leftMargin = dp(10) })
         line.apply {
             Glass.style(this, 17f, Glass.REGULAR, palette.inkSoft)
@@ -68,6 +86,12 @@ class DictationStripView(
             setOnClickListener { onDone() }
         }
         addView(done, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(6) })
+    }
+
+    /** The language on the button: its two letters, its name for TalkBack. */
+    fun setLanguage(id: String) {
+        languageButton.text = VoiceLanguage.short(id)
+        languageButton.contentDescription = "Language: ${VoiceLanguage.name(id)}"
     }
 
     /** The recognizer is ready: say so until the first words come. */

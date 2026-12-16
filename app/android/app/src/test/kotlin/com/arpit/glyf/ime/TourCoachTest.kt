@@ -56,10 +56,18 @@ class TourCoachTest {
 
         val sofia = TourCoach.State(step = "sofia:0", text = "", translateKey = "t")
         assertEquals(TourCoach.Coach("key:t", "Hold T"), TourCoach.coach(sofia))
-        val open = sofia.copy(panel = TourCoach.Panel.Translate(ready = false, target = null))
+        // Translate is Gboard's card: Spanish on the right first, then the
+        // tour types into the box and the translation lands in the chat.
+        val hindi = sofia.copy(panel = TourCoach.Panel.Translate(ready = false, target = "Hindi"))
+        assertNull(TourCoach.autotype(hindi))
+        assertEquals(TourCoach.Coach("translate:to", "Spanish"), TourCoach.coach(hindi))
+        assertEquals(TourCoach.Coach("translate:lang:Spanish", "Spanish"),
+            TourCoach.coach(sofia.copy(panel = TourCoach.Panel.TranslatePick)))
+        val open = sofia.copy(panel = TourCoach.Panel.Translate(ready = false, target = "Spanish"))
         assertEquals("see you tomorrow", TourCoach.autotype(open))
-        assertEquals(TourCoach.Coach("hud:replace", "Replace"), TourCoach.coach(
-            open.copy(text = "see you tomorrow", panel = TourCoach.Panel.Translate(ready = true, target = "Spanish"))))
+        assertNull(TourCoach.coach(open))
+        assertNull(TourCoach.coach(open.copy(text = "hasta mañana",
+            panel = TourCoach.Panel.Translate(ready = true, target = "Spanish"))))
     }
 
     @Test fun investorChecksTheDayThenBooksIt() {

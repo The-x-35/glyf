@@ -117,4 +117,16 @@ class LinkShortenerTest {
         assertEquals("Shorten link is in Plus", Entitlements.paywallTitle(Entitlements.name(LinkShortener.TOOL)))
         assertTrue(CryptoApp.toolShown(LinkShortener.TOOL, org.json.JSONObject()))
     }
+
+    /** Shorten link's box (16 Dec): what was typed or pasted, as a link. */
+    @Test fun aTypedLinkInTheBox() {
+        assertEquals("https://example.com/a?b=1", LinkShortener.typedLink(" https://example.com/a?b=1 "))
+        assertEquals("www.example.com/page", LinkShortener.typedLink("www.example.com/page"))
+        assertEquals("https://example.com/some/page", LinkShortener.typedLink("example.com/some/page"))
+        assertEquals("https://glyf.so", LinkShortener.typedLink("glyf.so"))
+        assertNull(LinkShortener.typedLink(""))
+        assertNull(LinkShortener.typedLink("hello world"))
+        assertNull(LinkShortener.typedLink("v1.2"))
+        assertNull(LinkShortener.typedLink("not a link.com"))
+    }
 }
