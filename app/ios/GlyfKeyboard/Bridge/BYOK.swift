@@ -1,6 +1,7 @@
 import Foundation
 
 /// Bring your own AI: when the person connected their own OpenRouter account
+/// (or pasted an OpenAI, Anthropic or Gemini key, 16 Dec 2026)
 /// in the app (Profile › AI provider), the app writes bridge/byok.json
 /// `{"provider": "openrouter", "key": "sk-or-…"}` and every call to Glyf's
 /// server carries the key as X-Glyf-OpenRouter-Key, so the server answers
@@ -15,12 +16,25 @@ enum BYOK {
         value.range(of: "^sk-or-[A-Za-z0-9._-]{8,256}$", options: .regularExpression) != nil
     }
 
+    /// Whose key it is: OpenRouter, OpenAI, Anthropic or Google's Gemini API
+    /// (16 Dec 2026; the server's byokProviderOf), nil for anything else.
+    static func provider(of value: String) -> String? {
+        let shapes: [(String, String)] = [
+            ("openrouter", "^sk-or-[A-Za-z0-9._-]{8,256}$"),
+            ("anthropic", "^sk-ant-[A-Za-z0-9._-]{8,256}$"),
+            ("openai", "^sk-(?!or-|ant-)[A-Za-z0-9._-]{16,256}$"),
+            ("gemini", "^(AIza[A-Za-z0-9_-]{30,60}|AQ\\.[A-Za-z0-9_.-]{20,160})$"),
+        ]
+        return shapes.first { value.range(of: $0.1, options: .regularExpression) != nil }?.0
+    }
+
     /// The key in byok.json's bytes, or nil for anything else.
     static func key(fromJSON data: Data?) -> String? {
         guard let data,
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              (obj["provider"] as? String) == "openrouter",
-              let key = obj["key"] as? String, isOpenRouterKey(key) else { return nil }
+              let key = obj["key"] as? String,
+              let provider = provider(of: key),
+              (obj["provider"] as? String) == provider else { return nil }
         return key
     }
 

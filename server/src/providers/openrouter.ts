@@ -1,7 +1,7 @@
 import { env } from "../env.js";
 import { createHash } from "node:crypto";
 import { aiContext, noteNearAI, sha256 } from "../lib/privateai.js";
-import { byokCodeFor, ByokError, byokKey, noteByokRefusal } from "../lib/byok.js";
+import { byokCodeFor, ByokError, byokKey, byokProvider, DIRECT_PROVIDERS, noteByokRefusal } from "../lib/byok.js";
 import { KEEP_PLACEHOLDERS, SecretVault } from "../lib/secrets.js";
 
 /** §8: OpenRouter, backend only, OpenAI-compatible, streamed — plus any
@@ -37,6 +37,11 @@ export function endpointFor(spec: string): Endpoint | null {
   // A phone that brought its own OpenRouter key (lib/byok.ts) is answered on
   // that key and nothing else: Glyf's own providers are skipped.
   const own = byokKey();
+  // A person's own OpenAI, Anthropic or Gemini key: that provider, that key.
+  if (prefix === "byok" && rest) {
+    const direct = own ? DIRECT_PROVIDERS[byokProvider() as keyof typeof DIRECT_PROVIDERS] : undefined;
+    return direct && own ? { url: direct.url, key: own, model: rest, openrouter: false } : null;
+  }
   if (provider && rest) {
     if (own) return null;
     const key = provider.key();
@@ -64,6 +69,13 @@ function chainFor(tier: Tier): string[] {
   // A phone's own OpenRouter key wins over private AI: NEAR AI runs on
   // Glyf's account, and this request is on theirs.
   if (aiContext()?.near && env.nearAIKey && !byokKey()) return tier === "smart" ? env.nearAISmartModels : env.nearAIModels;
+  // A direct provider key (not OpenRouter) is answered by that provider's
+  // own fast model, and by nothing else.
+  const own = byokProvider();
+  if (own && own !== "openrouter") {
+    const d = DIRECT_PROVIDERS[own];
+    return [`byok:${tier === "smart" ? d.smart : d.fast}`];
+  }
   return tier === "smart" ? env.smartModels : tier === "suggest" ? env.suggestModels
     : tier === "answer" ? env.answerModels : env.fastModels;
 }

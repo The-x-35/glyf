@@ -45,4 +45,18 @@ final class BYOKTests: XCTestCase {
         try write("not json")
         XCTAssertNil(BYOK.header(in: dir))
     }
+
+    /// Any provider's own key (16 Dec 2026).
+    func testOtherProvidersKeys() throws {
+        let anthropic = "sk-ant-api03-" + String(repeating: "b", count: 40)
+        let gemini = "AQ.Ab8RN6" + String(repeating: "e", count: 44)
+        XCTAssertEqual(BYOK.provider(of: "sk-or-v1-" + String(repeating: "a", count: 64)), "openrouter")
+        XCTAssertEqual(BYOK.provider(of: anthropic), "anthropic")
+        XCTAssertEqual(BYOK.provider(of: "sk-proj-" + String(repeating: "c", count: 48)), "openai")
+        XCTAssertEqual(BYOK.provider(of: "AIza" + String(repeating: "d", count: 35)), "gemini")
+        XCTAssertEqual(BYOK.provider(of: gemini), "gemini")
+        XCTAssertNil(BYOK.provider(of: "not-a-key"))
+        XCTAssertEqual(BYOK.key(fromJSON: Data(#"{"provider":"anthropic","key":"\#(anthropic)"}"#.utf8)), anthropic)
+        XCTAssertNil(BYOK.key(fromJSON: Data(#"{"provider":"openai","key":"\#(anthropic)"}"#.utf8)))
+    }
 }

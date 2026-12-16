@@ -41,4 +41,20 @@ class BYOKTest {
         assertNull(BackendClient.byokKeyIn(dirWith("not json")))
         assertNull(BackendClient.byokKeyFromJson(null))
     }
+
+    /** Any provider's own key (16 Dec 2026). */
+    @Test fun otherProvidersKeys() {
+        val anthropic = "sk-ant-api03-" + "b".repeat(40)
+        val openai = "sk-proj-" + "c".repeat(48)
+        val gemini = "AQ.Ab8RN6" + "e".repeat(44)
+        assertEquals("openrouter", BackendClient.aiKeyProvider(key))
+        assertEquals("anthropic", BackendClient.aiKeyProvider(anthropic))
+        assertEquals("openai", BackendClient.aiKeyProvider(openai))
+        assertEquals("gemini", BackendClient.aiKeyProvider("AIza" + "d".repeat(35)))
+        assertEquals("gemini", BackendClient.aiKeyProvider(gemini))
+        assertNull(BackendClient.aiKeyProvider("not-a-key"))
+        assertEquals(anthropic, BackendClient.byokKeyIn(dirWith("""{"provider":"anthropic","key":"$anthropic"}""")))
+        assertEquals(gemini, BackendClient.byokKeyIn(dirWith("""{"provider":"gemini","key":"$gemini"}""")))
+        assertNull(BackendClient.byokKeyIn(dirWith("""{"provider":"openai","key":"$anthropic"}""")))
+    }
 }

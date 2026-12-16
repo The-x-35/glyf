@@ -56,12 +56,25 @@ object BackendClient {
     @JvmStatic
     fun isOpenRouterKey(value: String): Boolean = OPENROUTER_KEY.matches(value)
 
+    private val KEY_SHAPES = listOf(
+        "openrouter" to OPENROUTER_KEY,
+        "anthropic" to Regex("^sk-ant-[A-Za-z0-9._-]{8,256}$"),
+        "openai" to Regex("^sk-(?!or-|ant-)[A-Za-z0-9._-]{16,256}$"),
+        "gemini" to Regex("^(AIza[A-Za-z0-9_-]{30,60}|AQ\\.[A-Za-z0-9_.-]{20,160})$"),
+    )
+
+    /** Whose key it is: OpenRouter, OpenAI, Anthropic or Google's Gemini API
+     *  (16 Dec 2026; the server's byokProviderOf), null for anything else. */
+    @JvmStatic
+    fun aiKeyProvider(value: String): String? = KEY_SHAPES.firstOrNull { it.second.matches(value) }?.first
+
     /** The key in byok.json's text, or null for anything else. */
     @JvmStatic
     fun byokKeyFromJson(json: String?): String? = try {
         val o = JSONObject(json ?: return null)
         val key = o.optString("key")
-        if (o.optString("provider") == "openrouter" && isOpenRouterKey(key)) key else null
+        val provider = aiKeyProvider(key)
+        if (provider != null && o.optString("provider") == provider) key else null
     } catch (_: Exception) { null }
 
     /** The key in `dir`/byok.json, or null. */

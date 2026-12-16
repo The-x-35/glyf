@@ -18,11 +18,19 @@ class AiProviderScreen extends StatefulWidget {
   /// The models Glyf's server asks (server/src/env.ts chains), with the job
   /// each one does first.
   static const models = [
-    ('Qwen 3.7 Flash', 'Rewrites'),
-    ('Gemini 3.1 Flash-Lite', 'Answers'),
-    ('Ling 3.0 Flash', 'Builder'),
-    ('Gemini 2.5 Flash-Lite', 'Backup'),
+    ('Gemini 3.1 Flash-Lite', 'Rewrites'),
+    ('Gemini 3.5 Flash-Lite', 'Answers'),
+    ('Gemini 3.1 Flash-Lite', 'Builder'),
   ];
+
+  /// The model a person's own direct key is answered by (server
+  /// lib/byok.ts DIRECT_PROVIDERS); OpenRouter keys run the list above.
+  static String? ownModel(String provider) => switch (provider) {
+        'openai' => 'GPT-4.1 nano',
+        'anthropic' => 'Claude Haiku 5.5',
+        'gemini' => 'Gemini 3.1 Flash-Lite',
+        _ => null,
+      };
 
   @override
   State<AiProviderScreen> createState() => _AiProviderScreenState();
@@ -31,6 +39,20 @@ class AiProviderScreen extends StatefulWidget {
 class _AiProviderScreenState extends State<AiProviderScreen> {
   late final ByokStore _store = widget.store ?? ByokStore();
   String? _key;
+
+  /// The one model a direct key is answered by, or null (Glyf's AI, or
+  /// OpenRouter running Glyf's list).
+  String? get _ownModel {
+    final k = _key;
+    return k == null ? null : AiProviderScreen.ownModel(aiKeyProvider(k) ?? '');
+  }
+
+  /// Whose key is connected ("OpenAI", "Anthropic", …), or null.
+  String? get _providerName {
+    final k = _key;
+    final p = k == null ? null : aiKeyProvider(k);
+    return p == null ? null : aiProviderName(p);
+  }
   bool _loaded = false;
 
   @override
@@ -87,7 +109,7 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text('OpenRouter key', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: Glass.ink)),
+            const Text('Your API key', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: Glass.ink)),
             const SizedBox(height: 14),
             Semantics(
               identifier: 'ai-provider:key-field',
@@ -99,7 +121,7 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
                 enableSuggestions: false,
                 obscureText: true,
                 decoration: InputDecoration(
-                  hintText: 'sk-or-…',
+                  hintText: 'OpenRouter, OpenAI, Anthropic or Gemini key',
                   errorText: error,
                   filled: true,
                   fillColor: const Color(0xFFF2F2F7),
@@ -116,8 +138,8 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
                   style: FilledButton.styleFrom(backgroundColor: Glass.ink, minimumSize: const Size(96, 44)),
                   onPressed: () {
                     final v = field.text.trim();
-                    if (!isOpenRouterKey(v)) {
-                      setSheet(() => error = 'That isn’t an OpenRouter key');
+                    if (aiKeyProvider(v) == null) {
+                      setSheet(() => error = 'That isn’t an OpenRouter, OpenAI, Anthropic or Gemini key');
                       return;
                     }
                     Navigator.pop(ctx, v);
@@ -144,7 +166,7 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
     final sure = await showCupertinoDialog<bool>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('Disconnect OpenRouter?'),
+        title: Text('Disconnect ${_providerName ?? 'your key'}?'),
         actions: [
           CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           CupertinoDialogAction(
@@ -192,7 +214,7 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
                 const SizedBox(height: 10),
                 _option(
                   id: 'ai-provider:openrouter',
-                  title: 'Your OpenRouter account',
+                  title: own ? 'Your ${_providerName ?? 'AI'} account' : 'Your own AI key',
                   detail: own ? maskOpenRouterKey(_key!) : null,
                   selected: own,
                   onTap: own || busy ? null : _connect,
@@ -243,8 +265,11 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
                 GlassCard(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Column(children: [
-                    for (final (name, job) in AiProviderScreen.models) _valueRow(name, job),
-                    _valueRow('Billed to', own ? 'Your OpenRouter account' : 'Glyf', last: true),
+                    if (_ownModel != null)
+                      _valueRow(_ownModel!, 'Everything')
+                    else
+                      for (final (name, job) in AiProviderScreen.models) _valueRow(name, job),
+                    _valueRow('Billed to', own ? 'Your ${_providerName ?? 'AI'} account' : 'Glyf', last: true),
                   ]),
                 ),
               ],

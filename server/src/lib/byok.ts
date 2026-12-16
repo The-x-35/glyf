@@ -22,8 +22,8 @@ export const BYOK_HEADER = "x-glyf-openrouter-key";
 export type ByokCode = "byok_invalid" | "byok_no_credit";
 
 export const BYOK_MESSAGES: Record<ByokCode, string> = {
-  byok_invalid: "Your OpenRouter key was refused",
-  byok_no_credit: "Your OpenRouter account is out of credit",
+  byok_invalid: "Your AI key was refused",
+  byok_no_credit: "Your AI account is out of credit",
 };
 
 interface ByokContext {
@@ -38,6 +38,46 @@ const als = new AsyncLocalStorage<ByokContext>();
  *  (today "sk-or-v1-" and 64 hex). Anything else is not one. */
 export function isOpenRouterKey(value: unknown): value is string {
   return typeof value === "string" && /^sk-or-[A-Za-z0-9._-]{8,256}$/.test(value);
+}
+
+/** Which AI provider a person's own key belongs to (16 Dec 2026, Arpit:
+ *  "allow anyone to enter api key"): OpenRouter as before, or a key straight
+ *  from OpenAI, Anthropic or Google's Gemini API, told apart by how each
+ *  provider's keys begin. Each answers with its own small, fast model. */
+export type ByokProvider = "openrouter" | "openai" | "anthropic" | "gemini";
+
+export interface DirectProvider {
+  url: string;
+  /** The model for a quick job, and for the Builder ("smart"). */
+  fast: string;
+  smart: string;
+}
+
+export const DIRECT_PROVIDERS: Record<Exclude<ByokProvider, "openrouter">, DirectProvider> = {
+  openai: { url: "https://api.openai.com/v1/chat/completions", fast: "gpt-4.1-nano", smart: "gpt-4.1-mini" },
+  // Anthropic's OpenAI-compatible endpoint, Bearer key.
+  anthropic: { url: "https://api.anthropic.com/v1/chat/completions", fast: "claude-haiku-5-5", smart: "claude-haiku-5-5" },
+  gemini: { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    fast: "gemini-3.1-flash-lite", smart: "gemini-3.1-flash-lite" },
+};
+
+const KEY_SHAPES: [ByokProvider, RegExp][] = [
+  ["openrouter", /^sk-or-[A-Za-z0-9._-]{8,256}$/],
+  ["anthropic", /^sk-ant-[A-Za-z0-9._-]{8,256}$/],
+  ["openai", /^sk-(?!or-|ant-)[A-Za-z0-9._-]{16,256}$/],
+  // Google's classic keys, and the newer "AQ." ones.
+  ["gemini", /^(AIza[A-Za-z0-9_-]{30,60}|AQ\.[A-Za-z0-9_.-]{20,160})$/],
+];
+
+/** The provider a key belongs to, or null for anything that is no key. */
+export function byokProviderOf(value: unknown): ByokProvider | null {
+  if (typeof value !== "string") return null;
+  return KEY_SHAPES.find(([, re]) => re.test(value))?.[0] ?? null;
+}
+
+/** The provider of this request's own key, or null. */
+export function byokProvider(): ByokProvider | null {
+  return byokProviderOf(byokKey());
 }
 
 /** The key in a header value, or null when there is none. */
@@ -92,8 +132,14 @@ export class ByokError extends Error {
  *  appears, replaced so no log line can carry one. */
 export function scrubByok(text: string): string {
   const key = byokKey();
-  let out = key ? text.split(key).join("sk-or-…") : text;
+  const mask = key?.startsWith("sk-or-") ? "sk-or-…" : key?.startsWith("sk-ant-") ? "sk-ant-…"
+    : key?.startsWith("AIza") ? "AIza…" : key?.startsWith("AQ.") ? "AQ.…" : "sk-…";
+  let out = key ? text.split(key).join(mask) : text;
   out = out.replace(/sk-or-[A-Za-z0-9._-]+/g, "sk-or-…");
+  out = out.replace(/sk-ant-[A-Za-z0-9._-]+/g, "sk-ant-…");
+  out = out.replace(/\bsk-[A-Za-z0-9._-]{16,}/g, "sk-…");
+  out = out.replace(/\bAIza[A-Za-z0-9_-]{30,60}/g, "AIza…");
+  out = out.replace(/\bAQ\.[A-Za-z0-9_.-]{20,160}/g, "AQ.…");
   return out;
 }
 
@@ -121,7 +167,7 @@ export function byokHooks(app: FastifyInstance): void {
     delete req.headers[BYOK_HEADER];
     delete req.raw.headers[BYOK_HEADER];
     if (key === null) return done();
-    if (!isOpenRouterKey(key)) {
+    if (!byokProviderOf(key)) {
       reply.code(400).send({ ok: false, code: "byok_invalid", error: BYOK_MESSAGES.byok_invalid });
       return;
     }

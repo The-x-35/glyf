@@ -103,7 +103,7 @@ describe("the model chain on a phone's own key", () => {
       : new Response(sse("Paris"), { status: 200 });
     const err = await withByok(KEY, ask).catch(e => e);
     expect(err).toBeInstanceOf(ByokError);
-    expect(err).toMatchObject({ code: "byok_invalid", message: "Your OpenRouter key was refused" });
+    expect(err).toMatchObject({ code: "byok_invalid", message: "Your AI key was refused" });
     expect(String(err.message)).not.toContain(KEY);
     expect(calls.map(c => c.model)).toEqual(["test/first"]);
     // Everyone else still starts at the top of the chain.
@@ -115,7 +115,7 @@ describe("the model chain on a phone's own key", () => {
   it("says byok_no_credit on 402", async () => {
     answer = () => new Response("{\"error\":\"Insufficient credits\"}", { status: 402 });
     await expect(withByok(KEY, ask)).rejects.toMatchObject({ code: "byok_no_credit",
-      message: "Your OpenRouter account is out of credit" });
+      message: "Your AI account is out of credit" });
   });
 
   it("moves down the chain on anything else (a busy model)", async () => {
@@ -183,17 +183,17 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
     expect(codes[8]).toBe(429);
   });
 
-  it("still needs a session, and refuses a header that isn't an OpenRouter key", async () => {
+  it("still needs a session, and refuses a header that isn't any provider's key", async () => {
     env.mockAI = true;
     const app = buildApp();
     const unsigned = await app.inject({ method: "POST", url: "/act", headers: { "x-glyf-openrouter-key": KEY },
       payload: { text: TIDY, deviceId: "byok-dev-00000003" } });
     expect(unsigned.statusCode).toBe(401);
     const wrong = await app.inject({ method: "POST", url: "/act",
-      headers: as("google:byok-wrong", { "x-glyf-openrouter-key": "sk-ant-not-openrouter" }),
+      headers: as("google:byok-wrong", { "x-glyf-openrouter-key": "not-a-key-at-all" }),
       payload: { text: TIDY, deviceId: "byok-dev-00000003" } });
     expect(wrong.statusCode).toBe(400);
-    expect(wrong.json()).toEqual({ ok: false, code: "byok_invalid", error: "Your OpenRouter key was refused" });
+    expect(wrong.json()).toEqual({ ok: false, code: "byok_invalid", error: "Your AI key was refused" });
   });
 
   it("answers byok_invalid / byok_no_credit when OpenRouter refuses, and the key is in no log or reply", async () => {
@@ -231,7 +231,7 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
 
       const refused = await send(false);
       expect(refused.statusCode).toBe(403);
-      expect(refused.json()).toEqual({ ok: false, code: "byok_invalid", error: "Your OpenRouter key was refused" });
+      expect(refused.json()).toEqual({ ok: false, code: "byok_invalid", error: "Your AI key was refused" });
       // Only OpenRouter, only on their key: Gemini (Glyf's) was never asked.
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.every(c => c.url === OR_URL && c.auth === `Bearer ${KEY}`)).toBe(true);
@@ -243,7 +243,7 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
       status = 402;
       const broke = await send(false);
       expect(broke.statusCode).toBe(402);
-      expect(broke.json()).toEqual({ ok: false, code: "byok_no_credit", error: "Your OpenRouter account is out of credit" });
+      expect(broke.json()).toEqual({ ok: false, code: "byok_no_credit", error: "Your AI account is out of credit" });
 
       for (const res of [refused, streamed, broke]) {
         expect(res.body).not.toContain(KEY);
@@ -257,5 +257,36 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
     expect(logged.length).toBeGreaterThan(0);
     expect(logged).not.toContain(KEY);
     expect(logged).not.toContain(KEY.slice(6));
+  });
+});
+
+describe("any provider's key (16 Dec 2026)", () => {
+  it("tells OpenRouter, Anthropic, OpenAI and Gemini keys apart, and nothing else is a key", async () => {
+    const { byokProviderOf } = await import("../src/lib/byok.js");
+    expect(byokProviderOf("sk-or-v1-" + "a".repeat(64))).toBe("openrouter");
+    expect(byokProviderOf("sk-ant-api03-" + "b".repeat(40))).toBe("anthropic");
+    expect(byokProviderOf("sk-proj-" + "c".repeat(48))).toBe("openai");
+    expect(byokProviderOf("AIza" + "d".repeat(35))).toBe("gemini");
+    expect(byokProviderOf("AQ.Ab8RN6" + "e".repeat(44))).toBe("gemini");
+    for (const bad of ["", "hello", "sk-short", "AIzashort", 42, null]) expect(byokProviderOf(bad)).toBeNull();
+  });
+
+  it("a direct key is answered by that provider's own model and by nothing of Glyf's", async () => {
+    const { withByok, DIRECT_PROVIDERS } = await import("../src/lib/byok.js");
+    const { endpointFor } = await import("../src/providers/openrouter.js");
+    const key = "sk-ant-api03-" + "b".repeat(40);
+    withByok(key, () => {
+      const ep = endpointFor(`byok:${DIRECT_PROVIDERS.anthropic.fast}`);
+      expect(ep).toMatchObject({ url: DIRECT_PROVIDERS.anthropic.url, key, model: "claude-haiku-5-5", openrouter: false });
+      // Glyf's own Gemini key is never used for this request.
+      expect(endpointFor("gemini:gemini-3.5-flash-lite")).toBeNull();
+    });
+  });
+
+  it("keeps every provider's keys out of text that might be logged", async () => {
+    const { scrubByok } = await import("../src/lib/byok.js");
+    const text = `a sk-ant-api03-${"b".repeat(40)} b sk-proj-${"c".repeat(48)} c AIza${"d".repeat(35)} d AQ.Ab8RN6${"e".repeat(44)}`;
+    const out = scrubByok(text);
+    expect(out).not.toMatch(/b{10}|c{10}|d{10}|e{10}/);
   });
 });

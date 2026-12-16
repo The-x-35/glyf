@@ -21,6 +21,26 @@ import '../core/glyf_api.dart';
 /// server's isOpenRouterKey).
 bool isOpenRouterKey(String value) => RegExp(r'^sk-or-[A-Za-z0-9._-]{8,256}$').hasMatch(value);
 
+/// Whose key a pasted key is (16 Dec 2026, Arpit: "allow anyone to enter
+/// api key"): OpenRouter, OpenAI, Anthropic or Google's Gemini API, told
+/// apart by how each provider's keys begin (the server's byokProviderOf).
+/// Null for anything that is no key.
+String? aiKeyProvider(String value) {
+  if (RegExp(r'^sk-or-[A-Za-z0-9._-]{8,256}$').hasMatch(value)) return 'openrouter';
+  if (RegExp(r'^sk-ant-[A-Za-z0-9._-]{8,256}$').hasMatch(value)) return 'anthropic';
+  if (RegExp(r'^sk-(?!or-|ant-)[A-Za-z0-9._-]{16,256}$').hasMatch(value)) return 'openai';
+  if (RegExp(r'^(AIza[A-Za-z0-9_-]{30,60}|AQ\.[A-Za-z0-9_.-]{20,160})$').hasMatch(value)) return 'gemini';
+  return null;
+}
+
+/// The provider's name as people know it.
+String aiProviderName(String provider) => switch (provider) {
+      'openai' => 'OpenAI',
+      'anthropic' => 'Anthropic',
+      'gemini' => 'Google Gemini',
+      _ => 'OpenRouter',
+    };
+
 /// "sk-or-v1-…a1b2": enough to tell which key, never the key.
 String maskOpenRouterKey(String key) =>
     key.length <= 13 ? 'sk-or-…' : '${key.substring(0, 9)}…${key.substring(key.length - 4)}';
@@ -77,20 +97,21 @@ class ByokStore {
 
   Future<String?> load() async {
     final key = await _load(GlyfApi.byokSecretName);
-    return key != null && isOpenRouterKey(key) ? key : null;
+    return key != null && aiKeyProvider(key) != null ? key : null;
   }
 
   /// Saves a key the server will take; false (and nothing saved) otherwise.
   Future<bool> save(String key) async {
     final k = key.trim();
-    if (!isOpenRouterKey(k)) return false;
+    final provider = aiKeyProvider(k);
+    if (provider == null) return false;
     await _save(GlyfApi.byokSecretName, k);
     final dir = await _dir();
     if (dir != null) {
       await Directory(dir).create(recursive: true);
       final file = File('$dir/$fileName');
       final tmp = File('$dir/$fileName.tmp');
-      await tmp.writeAsString(jsonEncode({'provider': 'openrouter', 'key': k}), flush: true);
+      await tmp.writeAsString(jsonEncode({'provider': provider, 'key': k}), flush: true);
       await tmp.rename(file.path);
     }
     GlyfApi.openRouterKey = k;

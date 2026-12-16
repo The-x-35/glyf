@@ -95,8 +95,8 @@ void main() {
       expect(await store.load(), isNull);
     });
 
-    test('a key that isn’t OpenRouter’s is never saved', () async {
-      expect(await store.save('sk-ant-api03-abcdefghijkl'), isFalse);
+    test('something that is no key is never saved', () async {
+      expect(await store.save('not-a-key-at-all'), isFalse);
       expect(secrets, isEmpty);
       expect(File('${dir.path}/byok.json').existsSync(), isFalse);
       expect(GlyfApi.openRouterKey, isNull);
@@ -159,14 +159,14 @@ void main() {
     }
   }
 
-  testWidgets('Glyf AI at first; a pasted key switches to the OpenRouter account; Disconnect goes back',
+  testWidgets('Glyf AI at first; a pasted key switches to that account; Disconnect goes back',
       (tester) async {
     await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store)));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('Glyf AI'), findsOneWidget);
-    expect(find.text('Your OpenRouter account'), findsOneWidget);
-    expect(find.text('Qwen 3.7 Flash'), findsOneWidget);
+    expect(find.text('Your own AI key'), findsOneWidget);
+    expect(find.text('Gemini 3.5 Flash-Lite'), findsOneWidget);
     expect(find.text('Glyf'), findsOneWidget);
 
     await tester.tap(find.text('Paste a key'));
@@ -174,7 +174,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('ai-provider:key-field')), 'not-a-key');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(find.text('That isn’t an OpenRouter key'), findsOneWidget);
+    expect(find.text('That isn’t an OpenRouter, OpenAI, Anthropic or Gemini key'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('ai-provider:key-field')), _key);
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -189,5 +189,50 @@ void main() {
     expect(secrets, isEmpty);
     expect(find.text('Paste a key'), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+  });
+
+  test('OpenRouter, OpenAI, Anthropic and Gemini keys are told apart; nothing else is a key', () {
+    expect(aiKeyProvider(_key), 'openrouter');
+    expect(aiKeyProvider('sk-ant-api03-${'b' * 40}'), 'anthropic');
+    expect(aiKeyProvider('sk-proj-${'c' * 48}'), 'openai');
+    expect(aiKeyProvider('AIza${'d' * 35}'), 'gemini');
+    expect(aiKeyProvider('AQ.Ab8RN6${'e' * 44}'), 'gemini');
+    for (final bad in ['', 'not-a-key', 'sk-short', 'AIzashort', ' $_key']) {
+      expect(aiKeyProvider(bad), isNull, reason: bad);
+    }
+    expect(aiProviderName('anthropic'), 'Anthropic');
+    expect(AiProviderScreen.ownModel('openai'), 'GPT-4.1 nano');
+  });
+
+  testWidgets('a pasted Anthropic key is saved, named and answered by Claude Haiku', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store)));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste a key'));
+    await tester.pumpAndSettle();
+    final anthropic = 'sk-ant-api03-${'b' * 40}';
+    await tester.enterText(find.byKey(const Key('ai-provider:key-field')), anthropic);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(secrets[GlyfApi.byokSecretName], anthropic);
+    expect(find.text('Your Anthropic account'), findsNWidgets(2));
+    expect(find.text('Claude Haiku 5.5'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+  });
+
+  test('an Anthropic key is saved with its provider for the keyboards', () async {
+    final dir = Directory.systemTemp.createTempSync('byok-ant');
+    final saved = <String, String>{};
+    final s = ByokStore(
+      loadSecret: (n) async => saved[n],
+      saveSecret: (n, v) async => saved[n] = v,
+      clearSecret: (n) async => saved.remove(n),
+      bridgeDir: () async => dir.path,
+    );
+    final key = 'sk-ant-api03-${'b' * 40}';
+    expect(await s.save(key), isTrue);
+    final json = jsonDecode(File('${dir.path}/byok.json').readAsStringSync()) as Map;
+    expect(json, {'provider': 'anthropic', 'key': key});
+    expect(await s.load(), key);
   });
 }
