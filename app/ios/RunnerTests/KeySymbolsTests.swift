@@ -211,3 +211,16 @@ final class DuoInnerBoardTests: XCTestCase {
         XCTAssertEqual(f[0].minX, 800.67 - f[9].maxX, accuracy: 0.34)
     }
 }
+
+/// Tapping the chat's text box while Search is open leaves Search; the caret
+/// move a pasted result causes does not (16 Dec 2026).
+final class HostTapTests: XCTestCase {
+    func testATapInTheFieldLeavesSearch() {
+        XCTAssertTrue(HostTap.leavesSearch(sinceOwnWrite: 3))
+    }
+
+    func testTheKeyboardsOwnPasteDoesNot() {
+        XCTAssertFalse(HostTap.leavesSearch(sinceOwnWrite: 0.05))
+        XCTAssertFalse(HostTap.leavesSearch(sinceOwnWrite: HostTap.ownWriteWindow))
+    }
+}

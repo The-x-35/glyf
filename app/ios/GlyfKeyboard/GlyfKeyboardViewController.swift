@@ -1559,17 +1559,24 @@ final class GlyfKeyboardViewController: UIInputViewController {
     /// there is any doubt — a stale answer here edits the wrong text.
     func forgetBefore() { cachedBefore = nil }
 
+    /// When the keyboard itself last wrote to or moved in the host field, so
+    /// a caret move it caused isn't taken for the person tapping the field.
+    private var lastHostWrite: CFTimeInterval = 0
+
     func hostInsert(_ text: String) {
+        lastHostWrite = CACurrentMediaTime()
         textDocumentProxy.insertText(text)
         forgetBefore()
     }
 
     func hostDelete() {
+        lastHostWrite = CACurrentMediaTime()
         textDocumentProxy.deleteBackward()
         forgetBefore()
     }
 
     func hostAdjust(byCharacterOffset offset: Int) {
+        lastHostWrite = CACurrentMediaTime()
         textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
         forgetBefore()
     }
@@ -1577,6 +1584,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         forgetBefore()
+        // Tapping the chat's own text box while Search is open means "back
+        // to typing": the keys go back to the message (Arpit, 16 Dec: only
+        // the ✕ closed it and people felt stuck).
+        if surface == .search,
+           HostTap.leavesSearch(sinceOwnWrite: CACurrentMediaTime() - lastHostWrite) {
+            searchClosed()
+        }
     }
 
     override func selectionWillChange(_ textInput: UITextInput?) {

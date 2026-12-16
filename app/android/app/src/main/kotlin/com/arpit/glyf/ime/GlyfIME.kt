@@ -1936,7 +1936,26 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     /** A tapped result lands in the host field, formatted per the user's
      *  paste style. Contacts are a bare phone/email, not a link. */
+    /** When the keyboard itself last wrote a search result into the field,
+     *  so the caret move that causes isn't taken for a tap in the field. */
+    private var lastSearchWrite = 0L
+
+    /** Back to the letters when the person taps the chat's own text box
+     *  while Search is open (Arpit, 16 Dec: only the ✕ closed it and
+     *  people felt stuck). */
+    private fun leaveSearchForHostTap() {
+        if (!searchActive) return
+        if (!HostTap.leavesSearch(android.os.SystemClock.uptimeMillis() - lastSearchWrite)) return
+        exitSearch()
+    }
+
+    override fun onViewClicked(focusChanged: Boolean) {
+        super.onViewClicked(focusChanged)
+        leaveSearchForHostTap()
+    }
+
     private fun insertResult(c: BackendClient.SearchCard) {
+        lastSearchWrite = android.os.SystemClock.uptimeMillis()
         // A suggestion is not something to paste — it runs the search.
         if (c.kind == "query") {
             searchQuery = c.title
@@ -2502,8 +2521,10 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             return
         }
         reloadSettingsIfChanged()
+        val moved = newSelStart != selStart || newSelEnd != selEnd
         selStart = newSelStart
         selEnd = newSelEnd
+        if (moved) leaveSearchForHostTap()
         // The cursor moved without a key (a tap in the field): suggest for
         // wherever it landed. Every commit lands here too, so it goes
         // through the same settle as the keys, never a pass per keystroke.

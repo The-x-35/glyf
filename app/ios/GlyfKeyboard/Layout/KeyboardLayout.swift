@@ -601,3 +601,12 @@ enum TouchBook {
         tracked.filter { !alive.contains($0) }
     }
 }
+
+/// A caret move in the host field while Search is open: the person tapped
+/// the chat's text box (leave Search for the letters), unless the keyboard
+/// itself just wrote there (a pasted result moves the caret too).
+enum HostTap {
+    static let ownWriteWindow: Double = 0.5
+
+    static func leavesSearch(sinceOwnWrite seconds: Double) -> Bool { seconds > ownWriteWindow }
+}
