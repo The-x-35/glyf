@@ -33,17 +33,19 @@ final class GlyfBar: UIView {
     private(set) var input = Input(text: "", source: "empty", consumedBefore: 0)
     private var hasFullAccess = false
 
-    static let chipsRowHeight: CGFloat = 44
-    /// What the bar adds under the strip: the chips row when it has chips.
-    var extraHeight: CGFloat {
-        chipsStack.arrangedSubviews.isEmpty && !rowShown ? 0 : GlyfBar.chipsRowHeight
-    }
-    /// The chips row, once shown, keeps its room while the bar is open:
-    /// leaving the text out must not shrink the keyboard under the finger.
-    private var rowShown = false
+    static let chipsRowHeight: CGFloat = 46
+    static let fieldRowHeight: CGFloat = 48
+    /// Gboard's card (Arpit, 16 Dec): quick asks over the box, ← in the box.
+    static var cardHeight: CGFloat { 8 + chipsRowHeight + fieldRowHeight + 8 }
+    /// What the bar adds beyond the strip's own height. The same whatever
+    /// the chips, so the keys never move under the finger.
+    var extraHeight: CGFloat { max(0, GlyfBar.cardHeight - Glass.toolbarHeight) }
+
+    private let card = UIView()
+    private let line = UIView()
 
     private let closeButton = UIButton(type: .system)
-    private let promptEditor = InlineEditor(placeholder: "Ask Glyf", symbol: "sparkles")
+    private let promptEditor = InlineEditor(placeholder: "Ask Glyf anything", symbol: "sparkles")
     private let runButton = UIButton(type: .system)
     private let accessButton = UIButton(type: .system)
     private let chipsScroll = ControlScrollView()
@@ -52,27 +54,32 @@ final class GlyfBar: UIView {
     init() {
         super.init(frame: .zero)
         backgroundColor = Glass.touchableGrid
+        card.backgroundColor = Glass.surfaceCard
+        card.layer.cornerRadius = 16
+        card.layer.cornerCurve = .continuous
+        card.clipsToBounds = true
+        addSubview(card)
+        line.backgroundColor = Glass.strokeHairline
+        card.addSubview(line)
 
-        // Exactly the strip's close: the g pill's place and shape.
-        closeButton.setImage(UIImage(systemName: "xmark"), for: .normal)
+        // ← in the box closes, as in Search and Translate.
+        closeButton.setImage(UIImage(systemName: "arrow.left"), for: .normal)
         closeButton.setPreferredSymbolConfiguration(
-            UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold), forImageIn: .normal)
+            UIImage.SymbolConfiguration(pointSize: 17, weight: .medium), forImageIn: .normal)
         closeButton.tintColor = Glass.textPrimary
-        closeButton.backgroundColor = Glass.fillSoft
-        closeButton.layer.cornerRadius = 10
-        closeButton.layer.cornerCurve = .continuous
         closeButton.accessibilityIdentifier = "bar:close"
         closeButton.accessibilityLabel = "Close"
         closeButton.addAction(UIAction { [weak self] _ in self?.delegate?.barClosed() },
                               for: .touchUpInside)
-        addSubview(closeButton)
+        card.addSubview(closeButton)
 
+        promptEditor.useFlatStyle()
         promptEditor.showsEnd = true
         promptEditor.accessibilityIdentifier = "bar:prompt"
         promptEditor.onChange = { [weak self] _ in self?.updateRun() }
         promptEditor.addGestureRecognizer(
             UITapGestureRecognizer(target: self, action: #selector(promptTapped)))
-        addSubview(promptEditor)
+        card.addSubview(promptEditor)
 
         runButton.setImage(UIImage(systemName: "arrow.up"), for: .normal)
         runButton.setPreferredSymbolConfiguration(
@@ -80,7 +87,7 @@ final class GlyfBar: UIView {
         runButton.accessibilityIdentifier = "bar:run"
         runButton.accessibilityLabel = "Ask"
         runButton.addAction(UIAction { [weak self] _ in self?.submit() }, for: .touchUpInside)
-        addSubview(runButton)
+        card.addSubview(runButton)
 
         accessButton.setImage(UIImage(systemName: "lock.fill"), for: .normal)
         accessButton.setPreferredSymbolConfiguration(
@@ -90,15 +97,15 @@ final class GlyfBar: UIView {
         accessButton.titleLabel?.lineBreakMode = .byTruncatingTail
         accessButton.setTitleColor(Glass.textPrimary, for: .normal)
         accessButton.tintColor = Glass.accentPrimary
-        accessButton.backgroundColor = Glass.surfaceCard
-        accessButton.layer.cornerCurve = .continuous
+        accessButton.backgroundColor = .clear
+        accessButton.contentHorizontalAlignment = .leading
         accessButton.accessibilityIdentifier = "bar:access"
         accessButton.addAction(UIAction { [weak self] _ in self?.delegate?.barOpenApp() },
                                for: .touchUpInside)
-        addSubview(accessButton)
+        card.addSubview(accessButton)
 
         chipsScroll.showsHorizontalScrollIndicator = false
-        addSubview(chipsScroll)
+        card.addSubview(chipsScroll)
         chipsStack.axis = .horizontal
         chipsStack.spacing = 6
         chipsStack.alignment = .center
@@ -149,13 +156,8 @@ final class GlyfBar: UIView {
     // MARK: Chips
 
     private func rebuildChips() {
-        let before = extraHeight
-        rowShown = rowShown || !chipsStack.arrangedSubviews.isEmpty
         chipsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        guard hasFullAccess else {
-            if extraHeight != before { delegate?.barHeightChanged() }
-            return
-        }
+        guard hasFullAccess else { return }
         let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.source != "empty", !text.isEmpty {
             let copied = input.source == "clipboard"
@@ -167,19 +169,18 @@ final class GlyfBar: UIView {
             chip.addAction(UIAction { [weak self] _ in self?.dropContext() }, for: .touchUpInside)
             chipsStack.addArrangedSubview(chip)
         }
+        // Quick asks: on the text when there is some, else a start.
+        for ask in GlyfBar.quickAsks(hasText: input.source != "empty" && !text.isEmpty) {
+            let b = chipButton(ask)
+            b.accessibilityIdentifier = "bar:ask:\(ask)"
+            b.addAction(UIAction { [weak self] _ in self?.runQuick(ask) }, for: .touchUpInside)
+            chipsStack.addArrangedSubview(b)
+        }
         // The person's own glyfs, one tap each.
         let mine = (SettingsStore.current.customTitles ?? [:])
             .sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
         for (glyfId, title) in mine {
-            let b = UIButton(type: .system)
-            b.setTitle(title, for: .normal)
-            b.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .semibold)
-            b.setTitleColor(Glass.textPrimary, for: .normal)
-            b.backgroundColor = Glass.surfaceCard
-            b.layer.cornerRadius = 16
-            b.layer.cornerCurve = .continuous
-            b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 13, bottom: 0, right: 13)
-            b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            let b = chipButton(title)
             b.accessibilityIdentifier = "chip:\(glyfId)"
             b.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
@@ -188,7 +189,32 @@ final class GlyfBar: UIView {
             chipsStack.addArrangedSubview(b)
         }
         setNeedsLayout()
-        if extraHeight != before { delegate?.barHeightChanged() }
+    }
+
+    /// A chip in the card's top row.
+    private func chipButton(_ title: String) -> UIButton {
+        let b = UIButton(type: .system)
+        b.setTitle(title, for: .normal)
+        b.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        b.setTitleColor(Glass.textPrimary, for: .normal)
+        b.backgroundColor = Glass.fillField
+        b.layer.cornerRadius = 16
+        b.layer.cornerCurve = .continuous
+        b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 13, bottom: 0, right: 13)
+        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        return b
+    }
+
+    /// Asks one tap away, so the box is never a blank page.
+    static func quickAsks(hasText: Bool) -> [String] {
+        hasText
+            ? ["Reply to this", "Fix grammar", "Make it shorter", "More friendly", "More formal", "Summarize"]
+            : ["Write a birthday wish", "Say sorry nicely", "Invite friends to dinner", "Ask for a day off"]
+    }
+
+    private func runQuick(_ ask: String) {
+        guard hasFullAccess else { return }
+        delegate?.barRun(glyfId: "custom.prompt", vars: ["prompt": ask], title: ask, input: input)
     }
 
     /// Leave the copied text out: the prompt runs on its own.
@@ -208,32 +234,23 @@ final class GlyfBar: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
-        // The strip's own measures (Toolbar.layoutSubviews): the close sits
-        // where the g pill does, the prompt where the tools were.
-        let h = Glass.stripContent
-        let mid = Glass.stripBand + h / 2 - Glass.stripLift
-        let pillW = (h * 1.18).rounded()
-        let pill = Glass.stripBox(height: (h * 0.78).rounded(), mid: mid)
-        let pillH = pill.height
-        closeButton.frame = CGRect(x: 5, y: pill.y, width: pillW, height: pillH)
-        let left = pillW + 11
-        let field = CGRect(x: left, y: pill.y, width: max(0, w - left - 6), height: pillH)
-        promptEditor.frame = field
-        promptEditor.layer.cornerRadius = pillH / 2
-        let runD = pillH - 6
-        runButton.frame = CGRect(x: field.maxX - runD - 3, y: field.midY - runD / 2,
-                                 width: runD, height: runD)
-        runButton.layer.cornerRadius = runD / 2
-        promptEditor.trailingInset = runD + 10
-        accessButton.frame = field
-        accessButton.layer.cornerRadius = pillH / 2
-
-        // Under the whole strip.
-        chipsScroll.frame = CGRect(x: 0, y: Glass.toolbarHeight, width: w, height: GlyfBar.chipsRowHeight)
+        let ch = GlyfBar.chipsRowHeight, fh = GlyfBar.fieldRowHeight
+        card.frame = CGRect(x: 10, y: 8, width: w - 20, height: ch + fh)
+        let cw = card.bounds.width
+        let px = 1 / UIScreen.main.scale
+        line.frame = CGRect(x: 0, y: ch - px, width: cw, height: px)
+        chipsScroll.frame = CGRect(x: 0, y: 0, width: cw, height: ch)
         let fit = chipsStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        chipsStack.frame = CGRect(x: 6, y: (GlyfBar.chipsRowHeight - 32) / 2 - 2,
-                                  width: fit.width, height: 32)
-        chipsScroll.contentSize = CGSize(width: fit.width + 12, height: GlyfBar.chipsRowHeight)
+        chipsStack.frame = CGRect(x: 8, y: (ch - 32) / 2, width: fit.width, height: 32)
+        chipsScroll.contentSize = CGSize(width: fit.width + 16, height: ch)
+
+        closeButton.frame = CGRect(x: 4, y: ch, width: 44, height: fh)
+        let runD: CGFloat = 32
+        runButton.frame = CGRect(x: cw - runD - 8, y: ch + (fh - runD) / 2, width: runD, height: runD)
+        runButton.layer.cornerRadius = runD / 2
+        promptEditor.frame = CGRect(x: 44, y: ch + 4, width: runButton.frame.minX - 44 - 4, height: fh - 8)
+        promptEditor.trailingInset = 4
+        accessButton.frame = CGRect(x: 44, y: ch, width: cw - 52, height: fh)
     }
 }
 

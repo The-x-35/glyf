@@ -397,3 +397,29 @@ final class InKeyboardVoiceRefusalTests: XCTestCase {
         XCTAssertFalse(VoiceLink.refusesInKeyboard(reason: "interrupted: call"))
     }
 }
+
+/// Voice typing in Hindi and the phone's other languages (Arpit, 16 Dec).
+final class VoiceLanguageTests: XCTestCase {
+    private let known: Set<String> = ["en-US", "en-IN", "hi-IN", "es-ES", "fr-FR"]
+
+    func testOptionsAreThePhonesLanguagesThenEnglishAndHindi() {
+        XCTAssertEqual(VoiceLanguage.options(preferred: ["en-IN", "hi"], supported: known), ["en-IN", "hi-IN"])
+        XCTAssertEqual(VoiceLanguage.options(preferred: ["es-ES"], supported: known), ["es-ES", "en-US", "hi-IN"])
+        // A language Apple's recognizer doesn't know is left out.
+        XCTAssertEqual(VoiceLanguage.options(preferred: ["xx-YY", "fr-FR"], supported: known), ["fr-FR", "en-US", "hi-IN"])
+    }
+
+    func testOneTapStepsToTheNextLanguage() {
+        let options = ["en-IN", "hi-IN"]
+        XCTAssertEqual(VoiceLanguage.next(after: "en-IN", in: options), "hi-IN")
+        XCTAssertEqual(VoiceLanguage.next(after: "hi-IN", in: options), "en-IN")
+        XCTAssertEqual(VoiceLanguage.next(after: "en_GB", in: options), "hi-IN", "same language, other region")
+        XCTAssertNil(VoiceLanguage.next(after: "en-IN", in: []))
+    }
+
+    func testButtonFaceAndName() {
+        XCTAssertEqual(VoiceLanguage.short("hi-IN"), "HI")
+        XCTAssertEqual(VoiceLanguage.short("en-US"), "EN")
+        XCTAssertEqual(VoiceLanguage.name("hi-IN"), "Hindi")
+    }
+}

@@ -409,7 +409,7 @@ final class GlyfGateUITests: XCTestCase {
         XCTAssertTrue(kbWait("q") != nil || kb("Q") != nil,
                       "letter keys must stay under the search strip")
         for ch in ["s", "u", "n"] { (kb(ch) ?? kb(ch.uppercased()))?.tap() }
-        kb("search:go")?.tap()
+        kb("key:return")?.tap()
 
         // Web tab leads with the answer card, then a link row.
         XCTAssertNotNil(kbWait("search:card:answer", timeout: 8),
@@ -594,38 +594,29 @@ final class GlyfGateUITests: XCTestCase {
         kb("act:close")?.tap()
     }
 
-    func test05_GlyfKey_T_TranslationHUD() throws {
+    func test05_GlyfKey_T_Translate() throws {
         let field = launchToTypingField()
         clearField(field)
-        typeOnGlyf("good morning")
 
-        // §6.13 T (M5): the binding is now the persistent Translation HUD —
-        // long-press toggles the strip; it live-translates the draft.
+        // Holding T opens Translate, Gboard's card (16 Dec): the box takes
+        // the keys and the translation lands in the message as you type.
         kb("t")?.press(forDuration: 0.6)
-        XCTAssertNotNil(kbWait("hud:translate", timeout: 5), "HUD strip did not appear")
-
-        // Mock backend translates the draft; the strip shows the result.
-        let hudText = firstExisting(hosts.map { $0.staticTexts["hud:text"].firstMatch })
-        var text = ""
+        XCTAssertNotNil(kbWait("translate:box", timeout: 5), "translate did not open")
+        for ch in ["h", "i", " "] { (kb(ch) ?? kb(ch.uppercased()) ?? kb("space"))?.tap() }
+        var value = ""
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
-            text = hudText?.label ?? ""
-            if text.contains("MOCK translate") { break }
+            value = fieldValue(field)
+            if value.contains("MOCK translate") { break }
             usleep(400_000)
         }
-        XCTAssertTrue(text.contains("MOCK translate"),
-                      "HUD never translated the draft, got '\(text)'")
+        XCTAssertTrue(value.contains("MOCK translate"), "translation never landed, got '\(value)'")
 
-        // Tap the strip → the draft is REPLACED with the translation (§6.13).
-        (kb("hud:translate") ?? kb("hud:text"))?.tap()
+        // ← closes it; the translation stays.
+        kb("translate:close")?.tap()
         sleep(1)
-        XCTAssertTrue(fieldValue(field).contains("MOCK translate"),
-                      "tapping the HUD should replace the draft, got '\(fieldValue(field))'")
-
-        // ✕ turns the HUD off again (state is persisted — leave it clean).
-        kb("hud:close")?.tap()
-        sleep(1)
-        XCTAssertNil(kb("hud:text"), "HUD should close via ✕")
+        XCTAssertNil(kb("translate:box"), "← should close translate")
+        XCTAssertTrue(fieldValue(field).contains("MOCK translate"))
     }
 
     // MARK: - M5 surfaces (tones popup · keyless tools · connector)

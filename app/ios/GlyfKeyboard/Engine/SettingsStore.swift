@@ -177,9 +177,18 @@ struct GlyfSettings: Codable, Equatable {
     /// The language besides the phone's own that this person types in, as
     /// translate last detected it. Where English drafts get translated to.
     var translateOther: String? = nil
+    /// The translate panel's languages as last picked (nil from = detect).
+    var translateFrom: String? = nil
+    var translateTo: String? = nil
+    /// Languages picked lately, newest first: the top of the picker.
+    var translateRecent: [String]? = nil
     /// Voice typing's style pill, as last picked (VoiceLink.Style raw value;
     /// nil = Clean, the default since 2026-12-11).
     var voiceStyle: String? = nil
+    /// Voice typing's language as picked on the panel ("hi-IN"); nil = the
+    /// phone's own (Arpit, 16 Dec: "the speaking should work in Hindi and
+    /// other languages").
+    var voiceLanguage: String? = nil
     /// The Crypto app in the g menu (Arpit, 2026-12-13): the app's Home
     /// switch and onboarding set it; nil = shown. Off hides only the Crypto
     /// app: $ticker chips, charts and Buy/Sell stay.

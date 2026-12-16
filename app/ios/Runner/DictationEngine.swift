@@ -40,7 +40,7 @@ final class DictationEngine: NSObject {
         transcript = ""
         startedAt = Date()
 
-        let recognizer = SFSpeechRecognizer()
+        let recognizer = SFSpeechRecognizer(locale: VoiceLanguage.locale)
         if forceFake || recognizer == nil || recognizer?.isAvailable == false {
             startFake()
             completion(true, true, nil)

@@ -280,7 +280,7 @@ final class VoiceHost {
     /// iOS 26's DictationTranscriber, also on the phone, once its model is
     /// installed (fetched the first time it is missing).
     private func prepareRecognizer(_ then: @escaping () -> Void) {
-        let onDevice = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
+        let onDevice = SFSpeechRecognizer(locale: VoiceLanguage.locale)?.supportsOnDeviceRecognition == true
         guard #available(iOS 26, *), !onDevice || ProcessInfo.processInfo.arguments.contains("--glyf-voice-analyzer")
         else {
             analyzerFormat = nil

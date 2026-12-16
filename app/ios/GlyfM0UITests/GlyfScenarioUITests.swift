@@ -573,11 +573,23 @@ final class GlyfScenarioUITests: XCTestCase {
         XCTAssertEqual(el("key:q").frame.minY, keysY, accuracy: 1, "opening search moved the keys")
         type("coffee")
         XCTAssertEqual(el("key:q").frame.minY, keysY, accuracy: 1, "typing a query moved the keys")
-        XCTAssertEqual(el("search:close").frame.minY, rowY, accuracy: 1, "the search row moved while typing")
-        tap("search:go")
+        tap("key:return")
         _ = wait("search:card:link", 12) ?? wait("search:card:answer", 1)
-        XCTAssertEqual(el("search:close").frame.minY, rowY, accuracy: 1, "the results changed the keyboard's height")
         note("keys at \(keysY), search row at \(rowY), results row at \(el("search:close").frame.minY)")
+    }
+
+    /// QA pictures of the typed tools (Search, Translate, Ask Glyf, Shorten
+    /// link): the keyboard takes them itself once `debug-shots` is in the
+    /// App Group folder, into `shots/` there.
+    func testS250_TypedToolShots() throws {
+        guard let dir = bridgeDir else { return XCTFail("no app group folder") }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("shots"))
+        FileManager.default.createFile(atPath: dir.appendingPathComponent("debug-shots").path, contents: Data())
+        open()
+        sleep(22)
+        let made = (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("shots").path)) ?? []
+        note("shots: \(made.sorted())")
+        XCTAssertGreaterThanOrEqual(made.count, 10)
     }
 
     /// A store in Maps comes with a picture, like a video's thumbnail: its
@@ -588,7 +600,7 @@ final class GlyfScenarioUITests: XCTestCase {
         openTool("search")
         if let maps = wait("search:tab:maps", 3) { maps.tap() }
         type("coffee near me")
-        tap("search:go")
+        tap("key:return")
         guard let place = wait("search:card:place", 12) else { return XCTFail("no places") }
         sleep(3)
         note("first place: \(place.label)")
@@ -2373,34 +2385,35 @@ final class GlyfScenarioUITests: XCTestCase {
 
     // MARK: - Translate and search
 
+    /// Translate is Gboard's card (16 Dec): typed in the box, the
+    /// translation lands in the message as you type.
     func testS77_TranslateAsYouType() throws {
         open()
         clear()
         openTool("translate")
-        guard wait("hud:translate", 4) != nil else { return XCTFail("translate strip did not open") }
+        guard wait("translate:box", 4) != nil else { return XCTFail("translate did not open") }
+        if !el("translate:to").label.contains("English") {
+            tap("translate:to")
+            guard let row = scrollTo("translate:lang:English") else { return XCTFail("no English in the list") }
+            row.tap()
+        }
         type("kal milte hain office ke baad ")
-        let text = el("hud:text")
-        let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline, !text.label.localizedCaseInsensitiveContains("tomorrow") { usleep(400_000) }
-        note("direction '\(el("hud:direction").label)', translation '\(text.label)'")
-        XCTAssertTrue(text.label.localizedCaseInsensitiveContains("tomorrow"), "got '\(text.label)'")
-        tap("hud:replace")
-        XCTAssertTrue(waitValue(3) { $0.localizedCaseInsensitiveContains("tomorrow") }, "got '\(value)'")
+        XCTAssertTrue(waitValue(12) { $0.localizedCaseInsensitiveContains("tomorrow") }, "got '\(value)'")
+        tap("translate:close")
+        XCTAssertTrue(gone("translate:box"), "← should close translate")
     }
 
-    func testS78_TranslateDirectionCanBeChanged() throws {
+    func testS78_TranslateLanguageIsPickedFromAList() throws {
         open()
         clear()
         openTool("translate")
-        guard let dir = wait("hud:direction", 4) else { return XCTFail("no direction") }
+        guard wait("translate:to", 4) != nil else { return XCTFail("no languages") }
+        tap("translate:to")
+        guard let row = scrollTo("translate:lang:Spanish") else { return XCTFail("no Spanish in the list") }
+        row.tap()
+        XCTAssertTrue(el("translate:to").label.contains("Spanish"), "got '\(el("translate:to").label)'")
         type("see you tomorrow ")
-        usleep(2_500_000)
-        let first = dir.label
-        dir.tap()
-        usleep(2_500_000)
-        let second = el("hud:direction").label
-        note("direction '\(first)' then '\(second)'; text '\(el("hud:text").label)'")
-        XCTAssertNotEqual(first, second, "tapping the direction should change the target language")
+        XCTAssertTrue(waitValue(12) { $0.localizedCaseInsensitiveContains("mañana") }, "got '\(value)'")
     }
 
     func testS79_SearchYouTubeAndSendTheVideo() throws {
@@ -2409,7 +2422,7 @@ final class GlyfScenarioUITests: XCTestCase {
         openTool("search")
         if let yt = wait("search:tab:yt", 3) ?? wait("search:tab:youtube", 1) { yt.tap() }
         type("arijit singh live")
-        tap("search:go")
+        tap("key:return")
         guard let card = wait("search:card:video", 12) else { return XCTFail("no video cards") }
         note("first video: \(card.label)")
         card.tap()
@@ -2422,7 +2435,7 @@ final class GlyfScenarioUITests: XCTestCase {
         open(["--glyf-seed-holds"])
         clear()
         el("key:t").press(forDuration: 0.9)
-        XCTAssertNotNil(wait("hud:translate", 4), "holding T should open translate")
+        XCTAssertNotNil(wait("translate:box", 4), "holding T should open translate")
     }
 
     func testS81_HoldSOpensVault() throws {

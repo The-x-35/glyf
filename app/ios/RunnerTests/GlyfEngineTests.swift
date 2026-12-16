@@ -671,11 +671,19 @@ final class GlyfEngineTests: XCTestCase {
         var sofia = TourCoach.State(step: "sofia:0", text: "")
         sofia.translateKey = "t"
         XCTAssertEqual(TourCoach.coach(sofia), .init(target: "key:t", label: "Hold T"))
-        sofia.panel = .translate(ready: false, target: nil)
+        // Translate is Gboard's card: Spanish on the right first, then the
+        // tour types into the box and the translation lands in the chat.
+        sofia.panel = .translate(ready: false, target: "Hindi")
+        XCTAssertNil(TourCoach.autotype(sofia))
+        XCTAssertEqual(TourCoach.coach(sofia), .init(target: "translate:to", label: "Spanish"))
+        sofia.panel = .translatePick
+        XCTAssertEqual(TourCoach.coach(sofia), .init(target: "translate:lang:Spanish", label: "Spanish"))
+        sofia.panel = .translate(ready: false, target: "Spanish")
         XCTAssertEqual(TourCoach.autotype(sofia), "see you tomorrow")
-        sofia.text = "see you tomorrow"
+        XCTAssertNil(TourCoach.coach(sofia))
+        sofia.text = "hasta mañana"
         sofia.panel = .translate(ready: true, target: "Spanish")
-        XCTAssertEqual(TourCoach.coach(sofia), .init(target: "hud:replace", label: "Replace"))
+        XCTAssertNil(TourCoach.coach(sofia))
     }
 
     // MARK: Settings file shared with the app

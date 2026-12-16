@@ -24,7 +24,7 @@ class VoiceRecognizer {
 
 /// SFSpeechRecognizer, on the phone whenever it can be.
 final class SpeechRecognizer: VoiceRecognizer {
-    private let recognizer = SFSpeechRecognizer()
+    private let recognizer = SFSpeechRecognizer(locale: VoiceLanguage.locale)
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private var task: SFSpeechRecognitionTask?
     private var latest = ""
@@ -195,7 +195,7 @@ final class AnalyzerRecognizer: VoiceRecognizer {
     private var volatile = ""
     private var cancelled = false
 
-    private static var locale: Locale { Locale.current }
+    private static var locale: Locale { VoiceLanguage.locale }
 
     /// Long, progressive dictation with the recognizer's own punctuation.
     private static var preset: DictationTranscriber.Preset {

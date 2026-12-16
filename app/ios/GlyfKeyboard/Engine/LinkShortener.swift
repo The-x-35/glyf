@@ -63,6 +63,20 @@ enum LinkShortener {
     }
 
     /// Asks TinyURL; the short link, or nil (no network, a refusal, a page).
+    /// What was typed or pasted into Shorten link's box, as a link to
+    /// shorten: a full link, or a bare domain with a path, given https.
+    static func typedLink(_ typed: String) -> String? {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(where: \.isWhitespace) else { return nil }
+        if let l = copiedLink(t) { return l }
+        let lower = t.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return t }
+        let host = t.split(separator: "/", maxSplits: 1).first.map(String.init) ?? t
+        guard host.contains("."), let tld = host.split(separator: ".").last,
+              tld.count >= 2, tld.allSatisfy(\.isLetter) else { return nil }
+        return "https://" + t
+    }
+
     static func shorten(_ link: String, completion: @escaping (String?) -> Void) {
         guard let url = requestURL(for: link) else { return completion(nil) }
         var req = URLRequest(url: url)

@@ -6,19 +6,18 @@ protocol SearchSurfaceDelegate: AnyObject {
     func searchOpenTranslate()
     func searchClosed()
     func searchLayoutChanged()
+    /// ⌫ on the results bar: the message loses a character, as on Gboard.
+    func searchDeleteBackward()
 }
 
-/// Gboard-style search suite (§6.12): chip tabs (Search / YouTube / Shorts /
-/// Maps / Contacts / Translate), an inline query the keyboard types into, and rich
-/// result cards that paste into the field. Typing: the search row and one
-/// row of suggestion chips above the keys; once results land they take the
-/// chips' and the keys' place (ABC returns). The keyboard is the same height
-/// in every state, so nothing jumps while you search.
-///
-/// The card designs are the ones on tryglyf.com — an answer card with the sun
-/// arc, video cards with thumbnail + duration badge, place cards with rating
-/// and open-now. `SearchCard.kind` picks the cell. Shorts land on a sideways
-/// shelf of tall 9:16 cards instead of the list.
+/// Search the way Gboard does it (Arpit, 16 Dec, with Gboard's screenshots:
+/// "Google is the standard ... We should have this UI as much as possible"):
+/// the apps across the top with their own logos and names, then one card —
+/// recent and trending searches stacked over the box, ← in the box closes —
+/// and the keys underneath. YouTube and Maps open on what is trending or
+/// near you, over the keys, with ABC to type. The result cards are the ones
+/// on tryglyf.com. `SearchCard.kind` picks the cell; Shorts land on a
+/// sideways shelf of tall 9:16 cards instead of the list.
 final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
 
     weak var delegate: SearchSurfaceDelegate?
@@ -33,14 +32,27 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         case contacts = "Contacts"
         case translate = "Translate"
 
-        var icon: String {
+        /// The apps along the top. Translate is its own tool in Glyf.
+        static let shown: [Tab] = [.web, .youtube, .shorts, .maps, .contacts]
+
+        var logo: AppLogo {
             switch self {
-            case .web: return "magnifyingglass"
-            case .youtube: return "play.rectangle"
-            case .shorts: return "play.rectangle"   // drawn upright: BrandMark.shortsTab
-            case .maps: return "map"
-            case .contacts: return "person.crop.circle"
-            case .translate: return "character.bubble"
+            case .web, .translate: return .google
+            case .youtube: return .youtube
+            case .shorts: return .shorts
+            case .maps: return .maps
+            case .contacts: return .contacts
+            }
+        }
+
+        /// The box's words before anything is typed.
+        var placeholder: String {
+            switch self {
+            case .web, .translate: return "Search Google"
+            case .youtube: return "Search YouTube"
+            case .shorts: return "Search Shorts"
+            case .maps: return "Search Maps"
+            case .contacts: return "Search contacts"
             }
         }
 
@@ -57,25 +69,41 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
     }
 
     private(set) var tab: Tab = .web
+    /// Cards fill the keys' place (results, or what YouTube and Maps open
+    /// on); ABC brings the keys back.
     private(set) var expandedForResults = false
     /// Suggestions are showing and the KEYS STAY VISIBLE — you must be able
-    /// to start typing over a suggestion, which is why this is a separate
-    /// mode from `expandedForResults` (results do replace the keys).
+    /// to start typing over a suggestion.
     private(set) var landingActive = false
-    /// The search row: close, tabs, query, go.
+
+    // Measures, in points.
+    static let tabsHeight: CGFloat = 44
     static let rowHeight: CGFloat = 44
-    /// One row of suggestions under it (recent and trending searches, or the
-    /// contacts a name matches), side by side, so the keyboard never grows
-    /// to fit them.
-    static let chipsHeight: CGFloat = 40
-    /// The strip over the keys while a query is typed.
-    static var stripHeight: CGFloat { rowHeight + chipsHeight }
-    /// What searching adds to the keyboard: the same in every state.
-    static var extraHeight: CGFloat { max(0, stripHeight - Glass.toolbarHeight) }
+    static let fieldHeight: CGFloat = 48
+    static let maxRows = 3
+    static let abcHeight: CGFloat = 42
+    /// What cards add to the keyboard: a little taller than the keys.
+    static let browseExtra: CGFloat = 40
+
+    /// The rows over the box: suggestions, or the status when there are none.
+    private var rowCount: Int {
+        guard !expandedForResults else { return 0 }
+        let n = min(Self.maxRows, rowCards.count)
+        return n > 0 ? n : (status.isEmpty ? 0 : 1)
+    }
+    /// The tabs and the card, over the live keys.
+    var stripHeight: CGFloat {
+        Self.tabsHeight + CGFloat(rowCount) * Self.rowHeight + Self.fieldHeight + 8
+    }
+    /// What searching adds to the keyboard right now.
+    var extraHeight: CGFloat {
+        expandedForResults ? Self.browseExtra : max(0, stripHeight - Glass.toolbarHeight)
+    }
+
     private var cards: [Card] = []
-    /// The line under the query ("Searching…", "Nothing found", "Type a
-    /// name"). It was laid out but never given its words (found 2026-09-30
-    /// while capturing the Android parity reference).
+    /// The cards that are rows over the box (searches, contacts).
+    private var rowCards: [Card] { cards.filter { $0.kind == "query" || $0.kind == "contact" } }
+    /// The line under the query ("Searching…", "Nothing found", "Type a name").
     private var status = "" {
         didSet {
             statusLabel.text = status
@@ -92,19 +120,17 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         return landingActive ? .landing(rows: cards.count) : .typing
     }
 
-    private let closeButton = UIButton(type: .system)
-    private let chipsRow = ControlScrollView()
-    /// The website's tab track: a soft pill holding icon-only tabs with a
-    /// key-coloured thumb that slides to the active one.
-    private let tabTrack = UIView()
-    private let tabThumb = UIView()
-    private var chipButtons: [UIButton] = []
-    let queryEditor = InlineEditor(placeholder: "Search…")
-    private let goButton = UIButton(type: .system)
+    private let tabsRow = ControlScrollView()
+    private var tabButtons: [(Tab, UIButton)] = []
+    private let card = UIView()
+    private var rowViews: [UIView] = []
+    private let backButton = UIButton(type: .system)
+    let queryEditor = InlineEditor(placeholder: "Search Google")
+    private let clearButton = UIButton(type: .system)
+    private let abcBar = UIView()
     private let abcButton = UIButton(type: .system)
+    private let deleteButton = UIButton(type: .system)
     private let statusLabel = UILabel()
-    private let chipsRowView = ControlScrollView()
-    private var suggestionChips: [UIButton] = []
     private let table = UITableView(frame: .zero, style: .plain)
     /// The Shorts tab's results: tall cards side by side, swiped through.
     private let shelf: UICollectionView = {
@@ -119,86 +145,70 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
     }
     private var task: URLSessionDataTask?
     private let hasFullAccess: Bool
+    /// A tab tapped open: YouTube and Maps show their cards before typing.
+    private var browseOnLanding = false
 
     init(hasFullAccess: Bool) {
         self.hasFullAccess = hasFullAccess
         super.init(frame: .zero)
         backgroundColor = Glass.touchableGrid
 
-        closeButton.setImage(UIImage(systemName: "xmark"), for: .normal)
-        closeButton.setPreferredSymbolConfiguration(.init(pointSize: 13, weight: .semibold),
-                                                    forImageIn: .normal)
-        closeButton.tintColor = Glass.textSecondary
-        closeButton.accessibilityIdentifier = "search:close"
-        closeButton.addAction(UIAction { [weak self] _ in
-            self?.delegate?.searchClosed()
-        }, for: .touchUpInside)
-        addSubview(closeButton)
-
-        chipsRow.showsHorizontalScrollIndicator = false
-        addSubview(chipsRow)
-        tabTrack.backgroundColor = Glass.fillSoft
-        tabTrack.layer.cornerCurve = .continuous
-        chipsRow.addSubview(tabTrack)
-        tabThumb.backgroundColor = Glass.surfaceCard
-        tabThumb.layer.cornerCurve = .continuous
-        tabThumb.layer.shadowColor = Glass.keyShadowColor.cgColor
-        tabThumb.layer.shadowOpacity = Glass.keyShadowOpacity
-        tabThumb.layer.shadowOffset = Glass.keyShadowOffset
-        tabThumb.layer.shadowRadius = 0
-        tabTrack.addSubview(tabThumb)
-        for t in Tab.allCases {
+        tabsRow.showsHorizontalScrollIndicator = false
+        tabsRow.alwaysBounceHorizontal = true
+        addSubview(tabsRow)
+        for t in Tab.shown {
             let b = UIButton(type: .system)
             var cfg = UIButton.Configuration.plain()
-            // Neutral stroke marks, like the website: the vendors' own marks
-            // belong on the result cards, not the tabs.
-            cfg.image = t == .shorts ? BrandMark.shortsTab() : UIImage(systemName: t.icon)?
-                .applyingSymbolConfiguration(.init(pointSize: 15, weight: .medium))
-            cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10,
-                                                        bottom: 6, trailing: 10)
+            cfg.image = t.logo.image(size: 20)
+            cfg.imagePadding = 7
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
             b.configuration = cfg
             b.accessibilityLabel = t.rawValue
             b.accessibilityIdentifier = "search:tab:\(t.rawValue.lowercased())"
             b.addAction(UIAction { [weak self] _ in self?.select(t) }, for: .touchUpInside)
-            tabTrack.addSubview(b)
-            chipButtons.append(b)
+            tabsRow.addSubview(b)
+            tabButtons.append((t, b))
         }
+
+        card.backgroundColor = Glass.surfaceCard
+        card.layer.cornerRadius = 16
+        card.layer.cornerCurve = .continuous
+        card.clipsToBounds = true
+        addSubview(card)
+
+        backButton.setImage(UIImage(systemName: "arrow.left"), for: .normal)
+        backButton.setPreferredSymbolConfiguration(.init(pointSize: 17, weight: .medium), forImageIn: .normal)
+        backButton.tintColor = Glass.textPrimary
+        backButton.accessibilityIdentifier = "search:close"
+        backButton.accessibilityLabel = "Close search"
+        backButton.addAction(UIAction { [weak self] _ in self?.delegate?.searchClosed() }, for: .touchUpInside)
+        card.addSubview(backButton)
 
         queryEditor.accessibilityIdentifier = "search:query"
         queryEditor.showsEnd = true
+        queryEditor.useFlatStyle()
         queryEditor.onChange = { [weak self] t in self?.queryChanged(t) }
-        addSubview(queryEditor)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(activateQuery))
-        queryEditor.addGestureRecognizer(tap)
+        card.addSubview(queryEditor)
+        queryEditor.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(queryTapped)))
 
-        goButton.setImage(UIImage(systemName: "arrow.forward.circle.fill"), for: .normal)
-        goButton.tintColor = Glass.brandInk
-        goButton.accessibilityIdentifier = "search:go"
-        goButton.addAction(UIAction { [weak self] _ in self?.submit() }, for: .touchUpInside)
-        addSubview(goButton)
+        clearButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+        clearButton.setPreferredSymbolConfiguration(.init(pointSize: 16, weight: .regular), forImageIn: .normal)
+        clearButton.tintColor = Glass.textSecondary
+        clearButton.accessibilityIdentifier = "search:clear"
+        clearButton.accessibilityLabel = "Clear"
+        clearButton.addAction(UIAction { [weak self] _ in self?.startOver() }, for: .touchUpInside)
+        card.addSubview(clearButton)
 
-        abcButton.setTitle("ABC", for: .normal)
-        abcButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-        abcButton.setTitleColor(Glass.textPrimary, for: .normal)
-        abcButton.accessibilityIdentifier = "search:abc"
-        abcButton.isHidden = true
-        abcButton.addAction(UIAction { [weak self] _ in self?.collapse() }, for: .touchUpInside)
-        addSubview(abcButton)
-
-        statusLabel.font = .systemFont(ofSize: 12.5)
+        statusLabel.font = .systemFont(ofSize: 15)
         statusLabel.textColor = Glass.textSecondary
         addSubview(statusLabel)
-
-        chipsRowView.showsHorizontalScrollIndicator = false
-        chipsRowView.alwaysBounceHorizontal = true
-        addSubview(chipsRowView)
 
         table.backgroundColor = Glass.touchableGrid
         table.separatorStyle = .none
         table.dataSource = self
         table.delegate = self
         table.showsVerticalScrollIndicator = false
-        table.contentInset = UIEdgeInsets(top: 2, left: 0, bottom: 10, right: 0)
+        table.contentInset = UIEdgeInsets(top: 2, left: 0, bottom: 6, right: 0)
         table.register(AnswerCell.self, forCellReuseIdentifier: "answer")
         table.register(LinkCell.self, forCellReuseIdentifier: "link")
         table.register(VideoCell.self, forCellReuseIdentifier: "video")
@@ -218,162 +228,126 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         addSubview(shelf)
         shelf.noEdgeEffects()
 
-        styleChips()
+        // Gboard's foot under the cards: ABC back to the keys, ⌫ for the message.
+        addSubview(abcBar)
+        abcButton.setTitle("ABC", for: .normal)
+        abcButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
+        abcButton.setTitleColor(Glass.textPrimary, for: .normal)
+        abcButton.accessibilityIdentifier = "search:abc"
+        abcButton.addAction(UIAction { [weak self] _ in self?.collapse() }, for: .touchUpInside)
+        abcBar.addSubview(abcButton)
+        deleteButton.setImage(UIImage(systemName: "delete.left"), for: .normal)
+        deleteButton.setPreferredSymbolConfiguration(.init(pointSize: 19, weight: .regular), forImageIn: .normal)
+        deleteButton.tintColor = Glass.textPrimary
+        deleteButton.accessibilityIdentifier = "search:delete"
+        deleteButton.accessibilityLabel = "Delete"
+        deleteButton.addAction(UIAction { [weak self] _ in self?.delegate?.searchDeleteBackward() },
+                               for: .touchUpInside)
+        abcBar.addSubview(deleteButton)
+
+        styleTabs()
         MemoryLogger.logSurface("search")
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Google/YouTube/Maps marks where we have them, SF Symbols elsewhere —
-    /// the chip row is the one place the suite borrows brand colour.
-    private func brandIcon(for t: Tab) -> UIImage? {
-        let symbol = UIImage(systemName: t.icon)?
-            .applyingSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-        switch t {
-        case .web:
-            return BrandMark.google(size: 15)?.withRenderingMode(.alwaysOriginal)
-        case .youtube, .shorts:
-            return BrandMark.youtube(size: 15)?.withRenderingMode(.alwaysOriginal)
-        case .maps:
-            return BrandMark.pin(size: 15)?.withRenderingMode(.alwaysOriginal)
-        default:
-            return symbol
-        }
-    }
-
     // MARK: layout
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let rowH = Self.rowHeight
-        closeButton.frame = CGRect(x: 2, y: (rowH - 30) / 2, width: 32, height: 30)
-        // Tab track: 3pt padding, 2pt gaps, icon-only tabs up to 35pt wide,
-        // narrower when they would leave the query (beside ABC) under ~70pt:
-        // 30pt each on a 402pt phone, 35 on 440.
-        let pad: CGFloat = 3, gap: CGFloat = 2, pillH: CGFloat = 30
-        let n = CGFloat(chipButtons.count)
-        let pillW = min(35, max(28, floor((bounds.width - 218) / n)))
-        let trackW = pillW * n + gap * (n - 1) + pad * 2
-        let trackH = pillH + pad * 2
-        chipsRow.frame = CGRect(x: 34, y: (rowH - trackH) / 2, width: trackW, height: trackH)
-        chipsRow.contentSize = CGSize(width: trackW, height: trackH)
-        tabTrack.frame = CGRect(x: 0, y: 0, width: trackW, height: trackH)
-        tabTrack.layer.cornerRadius = trackH / 2
-        for (i, b) in chipButtons.enumerated() {
-            b.frame = CGRect(x: pad + CGFloat(i) * (pillW + gap), y: pad,
-                             width: pillW, height: pillH)
+        let w = bounds.width
+        // The apps: logo and name, the open one in Glyf's accent.
+        var x: CGFloat = 6
+        for (_, b) in tabButtons {
+            let bw = ceil(b.intrinsicContentSize.width)
+            b.frame = CGRect(x: x, y: 0, width: bw, height: Self.tabsHeight)
+            x += bw
         }
-        moveThumb(animated: false)
+        tabsRow.frame = CGRect(x: 0, y: 0, width: w, height: Self.tabsHeight)
+        tabsRow.contentSize = CGSize(width: x + 6, height: Self.tabsHeight)
 
-        let hasABC = expandedForResults
-        let abcW: CGFloat = hasABC ? 46 : 0
-        abcButton.isHidden = !hasABC
-        let queryX = chipsRow.frame.maxX + 6 + abcW
-        abcButton.frame = CGRect(x: chipsRow.frame.maxX + 6, y: (rowH - 34) / 2,
-                                 width: abcW, height: 34)
-        goButton.frame = CGRect(x: bounds.width - 40, y: (rowH - 34) / 2,
-                                width: 34, height: 34)
-        queryEditor.frame = CGRect(x: queryX, y: (rowH - 34) / 2,
-                                   width: max(60, goButton.frame.minX - queryX - 6), height: 34)
-        // Typing: suggestions sit in one row under the query, and a status
-        // ("Searching…") takes that row's place. Results: the status heads
-        // the list.
-        let chipsOn = !expandedForResults
-        chipsRowView.isHidden = !chipsOn
-        chipsRowView.frame = CGRect(x: 0, y: rowH, width: bounds.width, height: Self.chipsHeight)
-        var x: CGFloat = 12
-        let chipH: CGFloat = 30
-        for chip in suggestionChips {
-            let w = min(230, ceil(chip.intrinsicContentSize.width))
-            chip.frame = CGRect(x: x, y: (Self.chipsHeight - chipH) / 2, width: w, height: chipH)
-            chip.layer.cornerRadius = chipH / 2
-            x += w + 8
+        // The card: rows over the box.
+        let rows = rowCount
+        let cardH = CGFloat(rows) * Self.rowHeight + Self.fieldHeight
+        card.frame = CGRect(x: 10, y: Self.tabsHeight, width: w - 20, height: cardH)
+        let cw = card.bounds.width
+        let showRowCards = min(Self.maxRows, rowCards.count) > 0 && !expandedForResults
+        for (i, v) in rowViews.enumerated() {
+            v.isHidden = !showRowCards || i >= rows
+            v.frame = CGRect(x: 0, y: CGFloat(i) * Self.rowHeight, width: cw, height: Self.rowHeight)
         }
-        chipsRowView.contentSize = CGSize(width: x + 4, height: Self.chipsHeight)
-        if chipsOn {
-            statusLabel.frame = CGRect(x: 16, y: rowH + (Self.chipsHeight - 15) / 2,
-                                       width: bounds.width - 32, height: 15)
-            statusLabel.isHidden = status.isEmpty || !suggestionChips.isEmpty
+        let fieldY = CGFloat(rows) * Self.rowHeight
+        backButton.frame = CGRect(x: 4, y: fieldY, width: 44, height: Self.fieldHeight)
+        let hasText = !queryEditor.text.isEmpty
+        clearButton.isHidden = !hasText
+        clearButton.frame = CGRect(x: cw - 40, y: fieldY, width: 36, height: Self.fieldHeight)
+        queryEditor.frame = CGRect(x: 44, y: fieldY + 4,
+                                   width: max(60, (hasText ? clearButton.frame.minX : cw - 8) - 44),
+                                   height: Self.fieldHeight - 8)
+        queryEditor.trailingInset = 4
+
+        // A status with no rows sits where a row would.
+        if !expandedForResults {
+            statusLabel.isHidden = status.isEmpty || showRowCards
+            statusLabel.frame = CGRect(x: card.frame.minX + 48, y: card.frame.minY,
+                                       width: cw - 60, height: Self.rowHeight)
         } else {
-            statusLabel.frame = CGRect(x: 14, y: rowH + 2, width: bounds.width - 28, height: 15)
             statusLabel.isHidden = status.isEmpty
+            statusLabel.frame = CGRect(x: 22, y: card.frame.maxY + 6, width: w - 44, height: 18)
         }
+        bringSubviewToFront(statusLabel)
+
+        // Cards over the keys' place, ABC at the foot.
+        abcBar.isHidden = !expandedForResults
+        abcBar.frame = CGRect(x: 0, y: bounds.height - Self.abcHeight, width: w, height: Self.abcHeight)
+        abcButton.frame = CGRect(x: 8, y: 0, width: 64, height: Self.abcHeight)
+        deleteButton.frame = CGRect(x: w - 56, y: 0, width: 48, height: Self.abcHeight)
         table.isHidden = !expandedForResults || showsShelf
         shelf.isHidden = !showsShelf
-        let tableY = rowH + (status.isEmpty ? 4 : 18)
-        table.frame = CGRect(x: 0, y: tableY, width: bounds.width,
-                             height: max(0, bounds.height - tableY - 4))
-        let shelfFrame = CGRect(x: 0, y: tableY + 2, width: bounds.width,
-                                height: max(0, bounds.height - tableY - 10))
+        let top = card.frame.maxY + (status.isEmpty || !expandedForResults ? 6 : 26)
+        let bottom = bounds.height - Self.abcHeight
+        table.frame = CGRect(x: 0, y: top, width: w, height: max(0, bottom - top))
+        let shelfFrame = CGRect(x: 0, y: top + 2, width: w, height: max(0, bottom - top - 6))
         if shelf.frame != shelfFrame {
             shelf.frame = shelfFrame
             shelf.collectionViewLayout.invalidateLayout()
         }
     }
 
-    /// The suggestion row: a recent or trending search runs when tapped, a
-    /// contact goes into the message.
-    private func rebuildChips() {
-        suggestionChips.forEach { $0.removeFromSuperview() }
-        suggestionChips = []
+    /// The rows over the box: a recent or trending search runs when tapped,
+    /// ↖ puts it in the box to change; a contact goes into the message.
+    private func rebuildRows() {
+        rowViews.forEach { $0.removeFromSuperview() }
+        rowViews = []
         guard !expandedForResults else { return }
-        for card in cards.prefix(12) {
-            let b = UIButton(type: .system)
-            var cfg = UIButton.Configuration.plain()
-            let symbol: String
-            switch card.kind {
-            case "contact": symbol = card.domain ?? "person"
-            default: symbol = card.source == "recent" ? "clock" : "arrow.up.right"
+        let shown = Array(rowCards.prefix(Self.maxRows))
+        // Gboard reads its rows upwards from the box: the newest sits nearest it.
+        for c in shown.reversed() {
+            let row = SearchRow(card: c)
+            row.onTap = { [weak self] in self?.choose(c) }
+            row.onFill = { [weak self] in
+                guard let self else { return }
+                self.queryEditor.setText(c.title + " ")
+                self.activateQuery()
             }
-            cfg.image = UIImage(systemName: symbol)?
-                .applyingSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-            cfg.imagePadding = 5
-            var title = AttributedString(card.kind == "contact" ? "\(card.title) · \(card.url)" : card.title)
-            title.font = .systemFont(ofSize: 13.5, weight: .medium)
-            cfg.attributedTitle = title
-            cfg.titleLineBreakMode = .byTruncatingTail
-            cfg.baseForegroundColor = Glass.textPrimary
-            cfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 11, bottom: 0, trailing: 12)
-            b.configuration = cfg
-            b.tintColor = Glass.textSecondary
-            b.backgroundColor = Glass.surfaceCard
-            b.layer.cornerCurve = .continuous
-            b.accessibilityIdentifier = "search:card:\(card.kind)"
-            b.accessibilityLabel = card.kind == "contact" ? "\(card.title), \(card.url)" : card.title
-            b.addAction(UIAction { [weak self] _ in self?.choose(card) }, for: .touchUpInside)
-            chipsRowView.addSubview(b)
-            suggestionChips.append(b)
-        }
-        chipsRowView.setContentOffset(.zero, animated: false)
-    }
-
-    /// The active tab's pill: the thumb slides, the way the website does it.
-    private func moveThumb(animated: Bool) {
-        guard let i = Tab.allCases.firstIndex(of: tab), chipButtons.indices.contains(i)
-        else { return }
-        let frame = chipButtons[i].frame
-        let apply = { [weak self] in
-            self?.tabThumb.frame = frame
-            self?.tabThumb.layer.cornerRadius = frame.height / 2
-        }
-        if animated {
-            UIView.animate(withDuration: 0.22, delay: 0,
-                           usingSpringWithDamping: 0.86, initialSpringVelocity: 0.4,
-                           options: [.allowUserInteraction], animations: apply)
-        } else {
-            apply()
+            card.addSubview(row)
+            rowViews.append(row)
         }
     }
 
-    private func styleChips() {
-        for (i, t) in Tab.allCases.enumerated() {
-            let b = chipButtons[i]
-            let active = t == tab
-            b.configuration?.baseForegroundColor =
-                active ? Glass.textPrimary : Glass.textSecondary
-            b.tintColor = active ? Glass.textPrimary : Glass.textSecondary
+    private func styleTabs() {
+        for (t, b) in tabButtons {
+            var title = AttributedString(t.rawValue)
+            title.font = .systemFont(ofSize: 16, weight: t == tab ? .semibold : .regular)
+            b.configuration?.attributedTitle = title
+            b.configuration?.baseForegroundColor = t == tab ? Glass.accentPrimary : Glass.textPrimary
         }
-        moveThumb(animated: true)
+        queryEditor.placeholder = tab.placeholder
+        setNeedsLayout()
+        // Keep the open app in view.
+        if let b = tabButtons.first(where: { $0.0 == tab })?.1, tabsRow.bounds.width > 0 {
+            tabsRow.scrollRectToVisible(b.frame.insetBy(dx: -20, dy: 0), animated: true)
+        }
     }
 
     // MARK: behavior
@@ -384,8 +358,14 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
             return
         }
         tab = t
-        styleChips()
-        if queryEditor.text.isEmpty { showLanding() } else { submit() }
+        styleTabs()
+        if queryEditor.text.isEmpty {
+            // Tapping YouTube or Maps opens on its cards, as Gboard does.
+            browseOnLanding = t == .youtube || t == .maps
+            showLanding()
+        } else {
+            submit()
+        }
     }
 
     /// What a tab shows BEFORE anything is typed: the user's own recent
@@ -394,13 +374,11 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
     func showLanding() {
         task?.cancel()
         let vertical = tab.vertical
-        // Results from the tab just left must not sit under this one's rows.
+        let browse = browseOnLanding
+        browseOnLanding = false
         expandedForResults = false
-        // Three rows, like the website's landing: any more would slide under
-        // the keys, which stay live here. Contacts keeps no recents: a name
-        // is not a search, and the web tab's history has no place there.
         let recents: [Card] = tab == .contacts ? [] :
-            SearchRecents.list(vertical ?? "web").prefix(3).map { q -> Card in
+            SearchRecents.list(vertical ?? "web").prefix(Self.maxRows).map { q -> Card in
                 var c = Card(kind: "query", id: "recent-\(q)", title: q, url: "")
                 c.source = "recent"
                 return c
@@ -416,26 +394,50 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         }
         showRows()   // even empty: the table forgets the last tab's rows
         guard let vertical, hasFullAccess else { return }
+        if browse { status = "Loading…"; expand() }
         task = BackendClient.shared.runSuggest(vertical: vertical,
             onResult: { [weak self] out in
                 guard let self, out.vertical == self.tab.vertical else { return }
+                let rich = out.cards.filter { $0.kind != "query" }
+                if browse, !rich.isEmpty, self.queryEditor.text.isEmpty {
+                    // Trending videos, places around you: cards over the keys.
+                    self.cards = rich
+                    self.status = ""
+                    self.expand()
+                    return
+                }
+                if self.expandedForResults, self.queryEditor.text.isEmpty {
+                    // Nothing to show as cards: the keys and rows again.
+                    self.expandedForResults = false
+                    self.status = ""
+                }
                 // Recents stay on top; suggestions fill in underneath.
                 let seen = Set(self.cards.map { $0.title.lowercased() })
                 self.cards = recents + out.cards.filter {
-                    !seen.contains($0.title.lowercased())
+                    $0.kind == "query" && !seen.contains($0.title.lowercased())
                 }
-                if !self.cards.isEmpty { self.showRows() }
+                self.showRows()
             },
-            onError: { _ in })
+            onError: { [weak self] _ in
+                guard let self, self.expandedForResults, self.queryEditor.text.isEmpty else { return }
+                self.expandedForResults = false
+                self.status = ""
+                self.showRows()
+            })
     }
 
     /// Opens on a tab with a query already searched (the strip's recommended
     /// action: "YouTube: dune 2 trailer"); the query stays editable.
     func run(query: String, on t: Tab) {
         tab = t
-        styleChips()
+        styleTabs()
         queryEditor.setText(query)
         submit()
+    }
+
+    /// The box tapped: over cards, the keys come back to type.
+    @objc private func queryTapped() {
+        if expandedForResults { collapse() } else { activateQuery() }
     }
 
     @objc private func activateQuery() {
@@ -468,16 +470,15 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         }
         guard hasFullAccess else {
             status = "Search needs Full Access"
-            setNeedsLayout(); return
+            showRows(); return
         }
         guard let vertical = tab.vertical else { return }
         SearchRecents.record(q, vertical: vertical)
         landingActive = false
         // The suggestions give way to "Searching…" until the results come.
         cards = []
-        rebuildChips()
         status = "Searching…"
-        setNeedsLayout()
+        showRows()
         task = BackendClient.shared.runSearch(vertical: vertical, query: q, dark: Glass.chromeDark,
             onResult: { [weak self] out in
                 guard let self else { return }
@@ -493,7 +494,7 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
             },
             onError: { [weak self] message in
                 self?.status = message
-                self?.setNeedsLayout()
+                self?.showRows()
             })
     }
 
@@ -504,7 +505,7 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         let contacts = self.contacts
         guard !contacts.isEmpty else {
             status = "Turn on Contacts search in the Glyf app"
-            setNeedsLayout(); return
+            showRows(); return
         }
         func row(_ name: String, _ value: String, _ symbol: String) -> Card {
             var c = Card(kind: "contact", id: "\(name)-\(value)", title: name, url: value)
@@ -523,19 +524,17 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
                 return rows
             }
         status = cards.isEmpty ? "No contacts named “\(q)”" : ""
-        if live {
-            // Typing a name: the matches show above keys that stay live, the
-            // way the landing rows do, so the next letter narrows them.
-            expandedForResults = false
-            landingActive = true
-            showRows()
-        } else {
-            expand()
-        }
+        // Names show as rows over keys that stay live, so the next letter
+        // narrows them.
+        expandedForResults = false
+        landingActive = true
+        showRows()
+        _ = live
     }
 
     /// The query changed under the keys: contacts filter as you type.
     func queryChanged(_ text: String) {
+        setNeedsLayout()
         guard tab == .contacts else { return }
         let q = text.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { showLanding() } else { showContactMatches(q, live: true) }
@@ -547,9 +546,9 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         shelf.setContentOffset(.zero, animated: false)
     }
 
-    /// Re-lays out the suggestion row while the keyboard stays put.
+    /// Re-lays out the rows over the box; the keyboard grows or shrinks to them.
     private func showRows() {
-        rebuildChips()
+        rebuildRows()
         reloadResults()
         table.setContentOffset(.zero, animated: false)
         setNeedsLayout()
@@ -559,7 +558,8 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
     private func expand() {
         landingActive = false
         expandedForResults = true
-        rebuildChips()
+        queryEditor.isActive = false
+        rebuildRows()
         // Maps drawn from OpenStreetMap carry its credit, once, under the list.
         if cards.contains(where: { $0.thumb?.hasPrefix("/search/staticmap") == true }) {
             let credit = UILabel(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 26))
@@ -605,12 +605,31 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         showLanding()
     }
 
-    /// Called by the VC once the surface is on screen.
+    /// Opening Search: the rows of recent and trending searches over the box.
     func presentLanding() {
         showLanding()
     }
 
     func cancelWork() { task?.cancel() }
+
+    /// QA screenshots (DebugShots): rows or cards without the network.
+    func debugShow(_ t: Tab, rows: [Card] = [], browse: [Card] = [], query: String = "") {
+        task?.cancel()
+        tab = t
+        styleTabs()
+        queryEditor.setText(query)
+        if browse.isEmpty {
+            expandedForResults = false
+            cards = rows
+            status = ""
+            landingActive = true
+            showRows()
+        } else {
+            cards = browse
+            status = ""
+            expand()
+        }
+    }
 
     // MARK: table
 
@@ -1351,5 +1370,68 @@ extension AppGroupStore {
               let rows = try? JSONDecoder().decode([SharedContact].self, from: data)
         else { return [] }
         return rows
+    }
+}
+
+
+/// One row over the search box: its kind's mark, the words, and ↖ to put
+/// them in the box (Gboard's fill arrow). A hairline under it.
+final class SearchRow: UIControl {
+    var onTap: (() -> Void)?
+    var onFill: (() -> Void)?
+    private let icon = UIImageView()
+    private let label = UILabel()
+    private let fill = UIButton(type: .system)
+    private let line = UIView()
+
+    init(card c: BackendClient.SearchCard) {
+        super.init(frame: .zero)
+        let symbol: String
+        switch c.kind {
+        case "contact": symbol = c.domain ?? "person"
+        default: symbol = c.source == "recent" ? "clock" : "magnifyingglass"
+        }
+        icon.image = UIImage(systemName: symbol)
+        icon.preferredSymbolConfiguration = .init(pointSize: 15, weight: .regular)
+        icon.tintColor = Glass.textSecondary
+        icon.contentMode = .center
+        addSubview(icon)
+        label.text = c.kind == "contact" ? "\(c.title) · \(c.url)" : c.title
+        label.font = .systemFont(ofSize: 16)
+        label.textColor = Glass.textPrimary
+        label.lineBreakMode = .byTruncatingTail
+        addSubview(label)
+        fill.setImage(UIImage(systemName: "arrow.up.left"), for: .normal)
+        fill.setPreferredSymbolConfiguration(.init(pointSize: 14, weight: .regular), forImageIn: .normal)
+        fill.tintColor = Glass.textSecondary
+        fill.accessibilityLabel = "Edit search"
+        fill.isHidden = c.kind == "contact"
+        fill.addAction(UIAction { [weak self] _ in self?.onFill?() }, for: .touchUpInside)
+        addSubview(fill)
+        line.backgroundColor = Glass.strokeHairline
+        line.isUserInteractionEnabled = false
+        addSubview(line)
+        for v in [icon, label] { v.isUserInteractionEnabled = false }
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityIdentifier = "search:card:\(c.kind)"
+        accessibilityLabel = label.text
+        addAction(UIAction { [weak self] _ in self?.onTap?() }, for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isHighlighted: Bool {
+        didSet { backgroundColor = isHighlighted ? Glass.fillSoft : .clear }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        icon.frame = CGRect(x: 4, y: 0, width: 44, height: h)
+        fill.frame = CGRect(x: bounds.width - 44, y: 0, width: 40, height: h)
+        label.frame = CGRect(x: 48, y: 0, width: max(0, fill.frame.minX - 52), height: h)
+        line.frame = CGRect(x: 48, y: h - 1 / UIScreen.main.scale, width: bounds.width - 48,
+                            height: 1 / UIScreen.main.scale)
     }
 }

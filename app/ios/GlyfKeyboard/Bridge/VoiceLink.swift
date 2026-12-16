@@ -1,3 +1,4 @@
+import Speech
 import Foundation
 
 /// Voice typing across the keyboard ↔ app line (docs/APPS.md, "Voice typing
@@ -769,3 +770,55 @@ enum SpeechCarry {
         s.split(separator: " ", omittingEmptySubsequences: true).map(norm).filter { !$0.isEmpty }
     }
 }
+
+/// The language voice typing hears: the one picked on the panel, else the
+/// phone's. The panel offers the phone's languages, English and Hindi,
+/// each only where Apple's recognizer knows it.
+enum VoiceLanguage {
+    static var current: String {
+        if let picked = SettingsStore.current.voiceLanguage, !picked.isEmpty { return picked }
+        return Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
+    }
+
+    static var locale: Locale { Locale(identifier: current) }
+
+    /// What the panel's language button steps through, in order.
+    static func options(preferred: [String] = Locale.preferredLanguages,
+                        supported: Set<String>? = nil) -> [String] {
+        let known = supported ?? Set(SFSpeechRecognizer.supportedLocales().map {
+            $0.identifier.replacingOccurrences(of: "_", with: "-")
+        })
+        var out: [String] = []
+        func add(_ id: String) {
+            let tag = id.replacingOccurrences(of: "_", with: "-")
+            // A bare "hi" takes the region the recognizer knows it by.
+            let full = tag.contains("-") ? tag : (known.first { $0.hasPrefix(tag + "-") } ?? tag)
+            guard known.isEmpty || known.contains(full) else { return }
+            guard !out.contains(where: { language($0) == language(full) }) else { return }
+            out.append(full)
+        }
+        for p in preferred { add(p) }
+        add("en-US"); add("hi-IN")
+        return out
+    }
+
+    static func language(_ id: String) -> String {
+        String(id.split(whereSeparator: { $0 == "-" || $0 == "_" }).first ?? Substring(id)).lowercased()
+    }
+
+    /// The button's face: the language's two letters ("EN", "HI").
+    static func short(_ id: String) -> String { language(id).uppercased() }
+
+    /// Its name, for VoiceOver ("Hindi").
+    static func name(_ id: String) -> String {
+        Locale(identifier: "en").localizedString(forLanguageCode: language(id)) ?? id
+    }
+
+    /// The language after `id` in `options`.
+    static func next(after id: String, in options: [String]) -> String? {
+        guard !options.isEmpty else { return nil }
+        let i = options.firstIndex { language($0) == language(id) } ?? -1
+        return options[(i + 1) % options.count]
+    }
+}
+

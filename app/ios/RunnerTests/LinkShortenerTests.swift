@@ -25,6 +25,18 @@ final class LinkShortenerTests: XCTestCase {
         XCTAssertNil(LinkShortener.linkToShorten(before: ""))
     }
 
+    /// Shorten link's box (16 Dec): what was typed or pasted, as a link.
+    func testTypedLinkInTheBox() {
+        XCTAssertEqual(LinkShortener.typedLink(" https://example.com/a?b=1 "), "https://example.com/a?b=1")
+        XCTAssertEqual(LinkShortener.typedLink("www.example.com/page"), "www.example.com/page")
+        XCTAssertEqual(LinkShortener.typedLink("example.com/some/page"), "https://example.com/some/page")
+        XCTAssertEqual(LinkShortener.typedLink("glyf.so"), "https://glyf.so")
+        XCTAssertNil(LinkShortener.typedLink(""))
+        XCTAssertNil(LinkShortener.typedLink("hello world"))
+        XCTAssertNil(LinkShortener.typedLink("v1.2"))
+        XCTAssertNil(LinkShortener.typedLink("not a link.com"))
+    }
+
     func testRequestEncodesTheWholeLink() throws {
         // The link's own = must be encoded too, or TinyURL keeps "?b%3D1".
         let url = try XCTUnwrap(LinkShortener.requestURL(for: "https://a.com/x?b=1&c=2+3#top"))

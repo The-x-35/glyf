@@ -57,19 +57,26 @@ final class KeyboardVoice {
         #if DEBUG && targetEnvironment(simulator)
         return true
         #else
-        return onDevice || analyzerFormat != nil
+        return onDevice || (analyzerFormat != nil && analyzerLanguage == VoiceLanguage.current)
         #endif
     }
 
-    private static var onDevice: Bool { SFSpeechRecognizer()?.supportsOnDeviceRecognition == true }
+    private static var onDevice: Bool {
+        SFSpeechRecognizer(locale: VoiceLanguage.locale)?.supportsOnDeviceRecognition == true
+    }
+    /// The language `analyzerFormat` was found for.
+    private static var analyzerLanguage: String?
 
     /// Looks for the iOS 26 dictation model while the keyboard is up, so a
     /// tap finds it ready.
     static func prepare() {
+        if analyzerLanguage != VoiceLanguage.current { analyzerFormat = nil }
         guard #available(iOS 26, *), !onDevice, analyzerFormat == nil, !preparing else { return }
         preparing = true
+        let language = VoiceLanguage.current
         Task { @MainActor in
             analyzerFormat = await AnalyzerRecognizer.readyFormat()
+            analyzerLanguage = language
             preparing = false
         }
     }
@@ -122,6 +129,15 @@ final class KeyboardVoice {
         stopAll()
     }
 
+    /// A new language picked on the panel: what was heard so far stays, and
+    /// listening goes on in the new language.
+    func languageChanged() {
+        Self.prepare()
+        guard listening, let r = recognizer else { return }
+        // The recognizer hands over its words and a new one starts (onFinal).
+        r.finish()
+    }
+
     func tearDown() {
         cancel()
         capture.tearDown()
@@ -153,7 +169,8 @@ final class KeyboardVoice {
         #if DEBUG && targetEnvironment(simulator)
         return ScriptRecognizer()
         #else
-        if #available(iOS 26, *), !Self.onDevice, let format = Self.analyzerFormat {
+        if #available(iOS 26, *), !Self.onDevice, Self.analyzerLanguage == VoiceLanguage.current,
+           let format = Self.analyzerFormat {
             return AnalyzerRecognizer(format: format)
         }
         return SpeechRecognizer()

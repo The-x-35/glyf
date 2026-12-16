@@ -32,6 +32,8 @@ enum TourCoach {
         case act(working: Bool, options: Bool)
         case tones
         case translate(ready: Bool, target: String?)
+        /// Translate's list of languages, picking where to translate to.
+        case translatePick
         /// The calendar, and whether New Event is open over it.
         case calendar(composing: Bool)
         /// Anything else that is open, and the control that closes it.
@@ -114,7 +116,7 @@ enum TourCoach {
 
     /// What the keyboard types into the field for you, given what is open.
     static func autotype(_ s: State) -> String? {
-        if s.step == "sofia:0", case .translate = s.panel, s.text.isEmpty {
+        if s.step == "sofia:0", case .translate(_, "Spanish"?) = s.panel, s.text.isEmpty {
             return "see you tomorrow"
         }
         // The day is checked and the calendar closed: the plan gets typed,
@@ -211,13 +213,12 @@ enum TourCoach {
 
         case "sofia:0":
             if has(text, "mañana") { return nil }
-            if case .translate(let ready, let target) = s.panel {
-                if ready { return Coach(target: "hud:replace", label: "Replace") }
-                if target != nil, target != "Spanish", matches(text, #"^\s*see you tomorrow\s*$"#) {
-                    return Coach(target: "hud:direction", label: "Spanish")
-                }
-                if text.isEmpty || matches(text, #"^\s*see you tomorrow\s*$"#) { return nil }
-                return Coach(target: "key:delete", label: "Delete")
+            // Translate is Gboard's card (16 Dec): Spanish on the right, the
+            // keyboard types into the box, the translation lands in the chat.
+            if s.panel == .translatePick { return Coach(target: "translate:lang:Spanish", label: "Spanish") }
+            if case .translate(_, let target) = s.panel {
+                if target != nil, target != "Spanish" { return Coach(target: "translate:to", label: "Spanish") }
+                return nil
             }
             if let key = s.translateKey, s.panel == .none {
                 return Coach(target: "key:\(key)", label: "Hold \(key.uppercased())")
@@ -244,7 +245,7 @@ enum TourCoach {
         case .vault, .menu: return Coach(target: "toolbar:close", label: "Close")
         case .act(let working, _): return working ? nil : Coach(target: "toolbar:close", label: "Close")
         case .tones: return Coach(target: "tones:close", label: "Close")
-        case .translate: return Coach(target: "hud:close", label: "Close")
+        case .translate, .translatePick: return Coach(target: "translate:close|translate:pick:close", label: "Close")
         case .calendar(let composing):
             return Coach(target: composing ? "event:cancel" : "toolbar:close|connector:close", label: "Close")
         case .other(let close): return Coach(target: close, label: "Close")

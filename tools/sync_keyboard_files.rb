@@ -25,6 +25,7 @@ TEST_SHARED = %w[
   Design/KeyFaces.swift
   Design/GlyfMark.swift
   Design/ChainLogo.swift
+  Surfaces/AppLogos.swift
   Design/EmojiData.swift
   Engine/Games.swift
   Engine/SpaceGesture.swift

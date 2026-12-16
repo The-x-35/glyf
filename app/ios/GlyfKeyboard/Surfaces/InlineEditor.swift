@@ -75,6 +75,24 @@ final class InlineEditor: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// No fill and no outline: the box sits inside a card that is its look
+    /// (Search's, under Gboard-style rows).
+    func useFlatStyle() {
+        backgroundColor = .clear
+        layer.borderWidth = 0
+        label.font = .systemFont(ofSize: 17)
+        flat = true
+    }
+    private var flat = false
+
+    /// A mark in place of the magnifier or symbol (Search's app logos).
+    func setLeading(_ image: UIImage?) {
+        if icon.superview == nil { addSubview(icon) }
+        icon.image = image
+        icon.contentMode = .scaleAspectFit
+        setNeedsLayout()
+    }
+
     func append(_ s: String) { text += s }
     /// Replaces the whole query — used when a suggestion row is tapped.
     func setText(_ s: String) { text = s }
@@ -99,7 +117,7 @@ final class InlineEditor: UIView {
     }
 
     private func updateActive() {
-        if !searchStyle {
+        if !searchStyle, !flat {
             layer.borderColor = isActive
                 ? Glass.strokeFocus.cgColor : Glass.strokeHairline.cgColor
         }
@@ -118,7 +136,9 @@ final class InlineEditor: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let lead: CGFloat = searchStyle || icon.image != nil ? 36 : 12
-        icon.frame = CGRect(x: 10, y: 0, width: 22, height: bounds.height)
+        icon.frame = icon.contentMode == .scaleAspectFit
+            ? CGRect(x: 12, y: (bounds.height - 18) / 2, width: 18, height: 18)
+            : CGRect(x: 10, y: 0, width: 22, height: bounds.height)
         label.frame = CGRect(x: lead, y: 4, width: max(0, bounds.width - lead - trailingInset),
                              height: bounds.height - 8)
         let w = min(label.intrinsicContentSize.width, bounds.width - lead - trailingInset - 2)

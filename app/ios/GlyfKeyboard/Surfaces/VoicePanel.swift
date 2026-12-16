@@ -23,6 +23,11 @@ final class VoicePanel: UIView {
     var onCancel: (() -> Void)?
     var onDone: (() -> Void)?
     var onStyle: ((VoiceLink.Style) -> Void)?
+    /// The language button stepped to another language ("hi-IN").
+    var onLanguage: ((String) -> Void)?
+    /// The language heard, on the button beside ✕ ("EN", "HI").
+    var language: String = VoiceLanguage.current { didSet { updateLanguage() } }
+    private let languageButton = UIButton(type: .custom)
 
     private(set) var mode: Mode = .opening
     var style: VoiceLink.Style = .standard { didSet { updatePill() } }
@@ -119,7 +124,14 @@ final class VoicePanel: UIView {
         status.accessibilityIdentifier = "voice:status"
         status.isUserInteractionEnabled = false
 
-        for v in [textClip, ribbon, status, closeButton, pill, doneButton] as [UIView] {
+        languageButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        languageButton.layer.cornerCurve = .continuous
+        languageButton.accessibilityIdentifier = "voice:language"
+        languageButton.addAction(UIAction { [weak self] _ in self?.nextLanguage() }, for: .touchUpInside)
+        addPress(languageButton)
+        updateLanguage()
+
+        for v in [textClip, ribbon, status, closeButton, languageButton, pill, doneButton] as [UIView] {
             contents.addSubview(v)
         }
         ribbon.onLanded = { [weak self] keys in
@@ -171,7 +183,8 @@ final class VoicePanel: UIView {
                                      : UIColor.white.withAlphaComponent(0.7)).cgColor
 
         let glassFill = dark ? UIColor.white.withAlphaComponent(0.13) : UIColor.white.withAlphaComponent(0.78)
-        for b in [closeButton, pill] {
+        languageButton.setTitleColor(Glass.textPrimary, for: .normal)
+        for b in [closeButton, pill, languageButton] {
             b.backgroundColor = glassFill
             b.layer.borderWidth = Glass.hairlineWidth
             b.layer.borderColor = (dark ? UIColor.white.withAlphaComponent(0.12)
@@ -265,6 +278,7 @@ final class VoicePanel: UIView {
         let notice: Bool = { if case .notice = mode { return true }; return false }()
         doneButton.isHidden = notice
         pill.isHidden = notice
+        languageButton.isHidden = notice || VoiceLanguage.options().count < 2
         if notice { menu?.removeFromSuperview(); menu = nil }
         let canDone: Bool = {
             switch mode { case .listening, .polishing: return true; default: return false }
@@ -462,6 +476,9 @@ final class VoicePanel: UIView {
         pill.layer.cornerRadius = pillH / 2
         pillLabel.frame = CGRect(x: 18, y: 0, width: pillW - 18 - 30, height: pillH)
         pillChevron.frame = CGRect(x: pillW - 30, y: 0, width: 16, height: pillH)
+        languageButton.frame = CGRect(x: closeButton.frame.maxX + 10, y: row.midY - pillH / 2,
+                                      width: 52, height: pillH)
+        languageButton.layer.cornerRadius = pillH / 2
 
         let below = row.maxY
         // The river sits low from the first frame and never moves: it used
@@ -524,6 +541,22 @@ final class VoicePanel: UIView {
         pill.accessibilityLabel = "Style: \(style.title)"
         menu?.selected = style
         setNeedsLayout()
+    }
+
+    // MARK: Language
+
+    private func updateLanguage() {
+        languageButton.setTitle(VoiceLanguage.short(language), for: .normal)
+        languageButton.accessibilityLabel = "Language: \(VoiceLanguage.name(language))"
+    }
+
+    /// One tap, the next of the person's languages (usually two: English
+    /// and Hindi, so a tap is a switch).
+    private func nextLanguage() {
+        guard let next = VoiceLanguage.next(after: language, in: VoiceLanguage.options()),
+              next != language else { return }
+        language = next
+        onLanguage?(next)
     }
 
     // MARK: Style menu

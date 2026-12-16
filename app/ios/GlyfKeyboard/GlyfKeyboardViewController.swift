@@ -128,9 +128,13 @@ final class GlyfKeyboardViewController: UIInputViewController {
     /// The Calendar tool: a month and the chosen day's events.
     private var calendarView: CalendarSurface?
     private var search: SearchSurface?
+    private var translatePanel: TranslatePanel?
+    private var shortenPanel: ShortenPanel?
     private var noteEdit: NoteEditSurface?
     /// What the editor strip opens on (set right before setSurface(.noteEdit)).
     private var pendingEdit: NoteEditSurface.Edit?
+    /// A link Shorten link's box opens with (one copied in Glyf).
+    private var pendingShortenLink: String?
     /// §6.13 T — persistent strip above the toolbar while enabled.
     private var hud: TranslationHUD?
     /// Voice typing's panel over the strip and keys, while an utterance is
@@ -168,7 +172,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
     private var cursorMirror: CursorMirror?
     private var lastCursorAdjust: CFTimeInterval = 0
 
-    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, noteEdit, act, clipboard, games, pay, trade, pot, market, calculator, locked(String), upi }
+    private enum Surface: Equatable { case none, shell, bar, emoji, connector(String), search, translate, shorten, noteEdit, act, clipboard, games, pay, trade, pot, market, calculator, locked(String), upi }
     private var surface: Surface = .none
 
     /// When set, key input routes into an inline editor (bar prompt / emoji search).
@@ -256,7 +260,8 @@ final class GlyfKeyboardViewController: UIInputViewController {
     /// §6.13 T: the Translation HUD adds a 44pt strip while enabled — never
     /// in secure fields (§11.9), never under another surface.
     private var hudActive: Bool {
-        SettingsStore.current.translationHUD == true && !isSecureField
+        // Retired 16 Dec 2026: Translate is Gboard's card now (TranslatePanel).
+        false
     }
 
     private var totalHeight: CGFloat {
@@ -280,7 +285,11 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // become a panel over the keys. The same height either way, so the
         // keyboard never jumps while you search.
         case .search:
-            return base + SearchSurface.extraHeight
+            return base + (search?.extraHeight ?? 0)
+        // Gboard's cards over the keys: the languages and the box (the
+        // language list takes the same room), or the link box.
+        case .translate: return base + max(0, TranslatePanel.stripHeight - Glass.toolbarHeight)
+        case .shorten: return base + max(0, ShortenPanel.stripHeight - Glass.toolbarHeight)
         // The note's strip takes the toolbar's place (it is hidden), so
         // the keys keep their own height instead of stretching.
         case .noteEdit: return base + NoteEditSurface.stripHeight - Glass.toolbarHeight
@@ -735,6 +744,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        runDebugShotsIfAsked()
         // Setup milestones, counts only (Funnel).
         Funnel.mark("keyboard_opened")
         if hasFullAccess { Funnel.mark("full_access") }
@@ -1197,12 +1207,31 @@ final class GlyfKeyboardViewController: UIInputViewController {
                     // strip takes; the keys stay visible in both, so you can
                     // start typing straight over a suggestion.
                     keyboardView.isHidden = false
-                    let stripH = SearchSurface.stripHeight
+                    let stripH = sv.stripHeight
                     sv.frame = CGRect(x: 0, y: 0, width: w, height: stripH)
                     keyboardView.frame = CGRect(x: 0, y: stripH, width: w,
                                                 height: max(0, h - stripH))
                 }
             }
+        case .translate:
+            toolbar.isHidden = true
+            if let tp = translatePanel {
+                if tp.picking != nil {
+                    keyboardView.isHidden = true
+                    tp.frame = CGRect(x: 0, y: 0, width: w, height: h)
+                } else {
+                    keyboardView.isHidden = false
+                    let stripH = TranslatePanel.stripHeight
+                    tp.frame = CGRect(x: 0, y: 0, width: w, height: stripH)
+                    keyboardView.frame = CGRect(x: 0, y: stripH, width: w, height: max(0, h - stripH))
+                }
+            }
+        case .shorten:
+            toolbar.isHidden = true
+            keyboardView.isHidden = false
+            let stripH = ShortenPanel.stripHeight
+            shortenPanel?.frame = CGRect(x: 0, y: 0, width: w, height: stripH)
+            keyboardView.frame = CGRect(x: 0, y: stripH, width: w, height: max(0, h - stripH))
         case .act:
             toolbar.isHidden = false
             toolbar.frame = CGRect(x: 0, y: 0, width: w, height: Glass.toolbarHeight)
@@ -1242,7 +1271,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
             // Entrances fade in inside the same spring; the growing height
             // provides the rise itself.
             for overlay in [self.shell, self.bar, self.emoji, self.connector,
-                            self.search, self.noteEdit, self.hud, self.calendarView,
+                            self.search, self.translatePanel, self.shortenPanel, self.noteEdit, self.hud, self.calendarView,
                             self.tonesPopup, self.act, self.clipStrip,
                             self.clipboardPanel, self.games, self.pay, self.trade, self.pot, self.market,
                             self.calculator, self.locked, self.upi] as [UIView?] {
@@ -1283,6 +1312,11 @@ final class GlyfKeyboardViewController: UIInputViewController {
             connector?.removeFromSuperview(); connector = nil
             calendarView?.removeFromSuperview(); calendarView = nil
         case .search: search?.cancelWork(); search?.removeFromSuperview(); search = nil
+        case .translate: translatePanel?.removeFromSuperview(); translatePanel = nil
+        case .shorten:
+            shortenPanel?.removeFromSuperview(); shortenPanel = nil
+            keyboardView.context = KeyboardContext(keyboardType: textDocumentProxy.keyboardType)
+            keyboardView.setMode(.letters)
         case .noteEdit:
             // A phone number was typed on the digits: the letters come back.
             if noteEdit?.wantsDigits == true { keyboardView.setMode(.letters) }
@@ -1320,6 +1354,12 @@ final class GlyfKeyboardViewController: UIInputViewController {
         }
         inlineTarget = nil
         surface = new
+        // A typed tool's box names its own return (Gboard: Search, Translate).
+        keyboardView.returnFace = new == .search || new == .shorten
+            ? Self.returnFace(for: new == .search ? .search : .go)
+            : new == .translate ? Self.returnFace(for: .done)
+            : new == .bar ? Self.returnFace(for: .send)
+            : Self.returnFace(for: textDocumentProxy.returnKeyType)
         // A suggestion is about the sentence in the field; once a panel is
         // open it is about something else, so it leaves the strip.
         if new != .none { toolbar.showSmart(nil) }
@@ -1382,6 +1422,25 @@ final class GlyfKeyboardViewController: UIInputViewController {
             keyboardView.syncAutoShift(wantsCapital: false)
             // Open on recents + trending rather than an empty box (Gboard).
             sv.presentLanding()
+        case .translate:
+            let t = TranslatePanel()
+            t.delegate = self
+            content.addSubview(t)
+            prepareEntrance(t, animated: animated)
+            translatePanel = t
+            t.activate()
+            MemoryLogger.logSurface("translate")
+        case .shorten:
+            let sp = ShortenPanel(pasteTarget: self, prefill: pendingShortenLink)
+            pendingShortenLink = nil
+            sp.delegate = self
+            content.addSubview(sp)
+            prepareEntrance(sp, animated: animated)
+            shortenPanel = sp
+            keyboardView.context = KeyboardContext(keyboardType: .URL)
+            sp.activate()
+            keyboardView.syncAutoShift(wantsCapital: false)
+            MemoryLogger.logSurface("shorten")
         case .noteEdit:
             let n = NoteEditSurface(edit: pendingEdit ?? .note(id: nil, text: ""))
             pendingEdit = nil
@@ -1807,6 +1866,12 @@ final class GlyfKeyboardViewController: UIInputViewController {
             return .other(close: "toolbar:close")
         case .bar:
             return .other(close: "bar:close|toolbar:close")
+        case .translate:
+            guard let tp = translatePanel else { return .other(close: "translate:close") }
+            if tp.picking == .to { return .translatePick }
+            return .translate(ready: !tp.written.isEmpty, target: tp.to)
+        case .shorten:
+            return .other(close: "shorten:close")
         }
     }
 
@@ -1832,6 +1897,10 @@ final class GlyfKeyboardViewController: UIInputViewController {
             let key = "\(state.step):field:\(ObjectIdentifier(hud ?? content).hashValue)"
             guard tourTyped != key else { return }
             tourTyped = key
+            if let box = translatePanel?.editor, surface == .translate {
+                typeForTour(text, append: { [weak box] in box?.append($0) })
+                return
+            }
             typeForTour(text, append: { [weak self] in self?.hostInsert($0) }) { [weak self] in
                 self?.updateCandidates()
                 self?.notifyHUD()
@@ -2945,6 +3014,15 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
             noteEdit?.returnPressed()
             return
         }
+        if inlineTarget != nil, surface == .translate {
+            // Return = done: the translation stays in the message.
+            translatePanel?.finish()
+            return
+        }
+        if inlineTarget != nil, surface == .shorten {
+            shortenPanel?.submit()
+            return
+        }
         if inlineTarget != nil, surface == .bar {
             // Return asks, like the send arrow.
             bar?.submit()
@@ -3355,18 +3433,8 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
         if !Entitlements.allows(tool) { setSurface(.locked(tool)); return }
         switch glyfId {
         case "surface:translate-hud":
-            // §6.13 T toggles the persistent strip on/off. It lives over the
-            // keys, so a panel it was started from goes.
-            setSurface(.none)
-            let on = !(SettingsStore.current.translationHUD ?? false)
-            SettingsStore.update { $0.translationHUD = on }
-            applySurfaceLayout(animated: true)
-            if on {
-                hud?.refreshTarget()
-                notifyHUD()
-            } else {
-                KeyboardToast.show(in: content, text: "Translate off")
-            }
+            // Holding T opens Translate (Gboard's card since 16 Dec).
+            setSurface(surface == .translate ? .none : .translate)
         case "surface:tones":
             setSurface(.none)
             showTonesPopup()
@@ -3391,8 +3459,8 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
     private func openRecommended(_ tool: String, query: String) {
         switch tool {
         case "translate":
-            if SettingsStore.current.translationHUD != true { toggleTranslateHUD() }
-            ensureHUD().translate(into: query)
+            setSurface(.translate)
+            translatePanel?.translate(into: query)
         default:
             let tab: SearchSurface.Tab = tool == "youtube" ? .youtube : tool == "shorts" ? .shorts
                 : tool == "maps" ? .maps : .web
@@ -3589,6 +3657,11 @@ extension GlyfKeyboardViewController: ClipboardPanelDelegate {
                 else { return }
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    // Shorten link's Paste fills its box, not the message.
+                    if self.surface == .shorten, let sp = self.shortenPanel {
+                        sp.pasted(value)
+                        return
+                    }
                     self.setSurface(.none)
                     ClipContext.markDone()
                     self.remember(copied: value)
@@ -3742,7 +3815,7 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             } else {
                 startAct(before: before, after: after, intent: "rewrite")
             }
-        case "translate": setSurface(.none); toggleTranslateHUD()
+        case "translate": setSurface(.translate)
         case "dictation": setSurface(.none); voiceTapped()
         case "ask": setSurface(.none); openBar(autoRun: nil)
         // Paying is signed in the app's wallet, never in the keyboard.
@@ -3759,7 +3832,6 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         case "calendar": setSurface(.connector("calendar"))
         case "games": setSurface(.games)
         case LinkShortener.toolID:
-            setSurface(.none)
             shortenLink(fromMenu: true)
         case "share":
             // A keyboard shares by typing: the link goes into the chat.
@@ -4558,6 +4630,13 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
         voiceStateChanged()
     }
 
+    /// A language picked on the voice panel: the in-keyboard recognizer
+    /// switches; the app route hears it in the next stretch it starts.
+    private func keyboardVoiceLanguageChanged() {
+        localVoice?.languageChanged()
+        if localVoice == nil { KeyboardVoice.prepare() }
+    }
+
     private func showVoicePanel(_ utterance: String?, _ mode: VoicePanel.Mode) {
         if let utterance { voiceUtterance = utterance }
         voiceNoticeClose?.cancel()
@@ -4570,6 +4649,10 @@ extension GlyfKeyboardViewController: ToolbarDelegate {
             v.onCancel = { [weak self] in self?.voiceCancel() }
             v.onDone = { [weak self] in self?.voiceDone() }
             v.onStyle = { s in SettingsStore.update { $0.voiceStyle = s.rawValue } }
+            v.onLanguage = { [weak self] id in
+                SettingsStore.update { $0.voiceLanguage = id }
+                self?.keyboardVoiceLanguageChanged()
+            }
             content.addSubview(v)
             voicePanel = v
             v.frame = content.bounds
@@ -4881,6 +4964,79 @@ extension GlyfKeyboardViewController: GlyfBarDelegate {
     }
 }
 
+// MARK: - TranslatePanelDelegate
+
+extension GlyfKeyboardViewController: TranslatePanelDelegate {
+
+    func translateClosed() {
+        inlineTarget = nil
+        setSurface(.none)
+        syncAutoShift()
+        updateCandidates()
+    }
+
+    func translateActivated(_ editor: InlineEditor) {
+        inlineTarget = editor
+        keyboardView.syncAutoShift(wantsCapital: false)
+    }
+
+    func translateRequest(_ text: String, target: String,
+                          completion: @escaping (BackendClient.Translation?) -> Void) {
+        guard hasFullAccess, !isSecureField else { completion(nil); return }
+        BackendClient.shared.translate(text: text, target: target, completion: completion)
+    }
+
+    func translateWrite(_ text: String, replacing previous: String) -> Bool {
+        var before = textDocumentProxy.documentContextBeforeInput ?? ""
+        var out = text
+        if !previous.isEmpty {
+            guard before.hasSuffix(previous) else { return false }
+            let keep = before.utf16.count - previous.utf16.count
+            // deleteBackward takes a composed character, which in some
+            // scripts is less than a Swift Character: delete until only
+            // what came before is left.
+            var guardCount = 0
+            while before.utf16.count > keep, guardCount < 600 {
+                hostDelete()
+                before = textDocumentProxy.documentContextBeforeInput ?? ""
+                guardCount += 1
+            }
+        } else if !text.isEmpty, let last = before.last, !last.isWhitespace {
+            // Never welded onto the word before it.
+            out = " " + text
+        }
+        if !out.isEmpty { hostInsert(out) }
+        _ = out
+        return true
+    }
+
+    func translateLayoutChanged() {
+        applySurfaceLayout(animated: true)
+    }
+}
+
+// MARK: - ShortenPanelDelegate
+
+extension GlyfKeyboardViewController: ShortenPanelDelegate {
+
+    func shortenClosed() {
+        inlineTarget = nil
+        setSurface(.none)
+    }
+
+    func shortenActivated(_ editor: InlineEditor) {
+        inlineTarget = editor
+        keyboardView.syncAutoShift(wantsCapital: false)
+    }
+
+    func shortenDone(_ short: String) {
+        inlineTarget = nil
+        setSurface(.none)
+        hostInsert(Self.spaced(short, after: beforeContext))
+        updateCandidates()
+    }
+}
+
 // MARK: - SearchSurfaceDelegate
 
 extension GlyfKeyboardViewController: SearchSurfaceDelegate {
@@ -4907,8 +5063,15 @@ extension GlyfKeyboardViewController: SearchSurfaceDelegate {
     }
 
     func searchOpenTranslate() {
-        setSurface(.none)
-        openBar(autoRun: "glyf.translate")
+        setSurface(.translate)
+    }
+
+    func searchDeleteBackward() {
+        let target = inlineTarget
+        inlineTarget = nil
+        hostDelete()
+        inlineTarget = target
+        updateCandidates()
     }
 
     func searchClosed() {
@@ -5365,16 +5528,15 @@ extension GlyfKeyboardViewController {
             KeyboardToast.show(in: content, text: "No link to shorten")
             return
         }
-        // Only the keyboard's own copy, and only while it is the latest: reading
-        // iOS's pasteboard raises "Allow Paste?" for every new copy. A copy the
-        // keyboard hasn't seen goes in through the paste key (no prompt), and
-        // the strip then offers Shorten link on the pasted link.
+        // No link in the message: the Shorten link box (Arpit, 16 Dec: "open
+        // me a link shortener with a text box"), holding the keyboard's own
+        // latest copy when it is a link. Reading iOS's pasteboard raises
+        // "Allow Paste?", so anything else comes in through its Paste button.
         let fresh = !ClipboardStore.pasteboardHasNewContent()
         if fresh, let kept = ClipboardStore.load().first?.text, let copied = LinkShortener.copiedLink(kept) {
-            shortenCopied(copied)
-            return
+            pendingShortenLink = copied
         }
-        KeyboardToast.show(in: content, text: fresh ? "No link to shorten" : "Paste the link first")
+        setSurface(.shorten)
     }
 
     private func shortenCopied(_ copied: String) {
@@ -5430,5 +5592,72 @@ extension GlyfKeyboardViewController {
         }
         pendingUpi = pay
         openTool("pay")
+    }
+}
+
+// MARK: - QA screenshots of the typed tools
+
+/// With `debug-shots` in the App Group folder (a QA run puts it there), the
+/// keyboard opens Search, Translate, Ask Glyf and Shorten link in turn and
+/// saves a picture of each to `shots/`, then deletes the flag. Without the
+/// flag it does nothing.
+extension GlyfKeyboardViewController {
+    private func runDebugShotsIfAsked() {
+        guard let base = AppGroupStore.containerURL?.appendingPathComponent("bridge") else { return }
+        let flag = base.appendingPathComponent("debug-shots")
+        guard FileManager.default.fileExists(atPath: flag.path) else { return }
+        try? FileManager.default.removeItem(at: flag)
+        let out = base.appendingPathComponent("shots")
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        typealias C = BackendClient.SearchCard
+        func q(_ t: String, recent: Bool) -> C {
+            var c = C(kind: "query", id: t, title: t, url: "")
+            c.source = recent ? "recent" : "trending"
+            return c
+        }
+        func video(_ t: String, _ ch: String, _ d: String) -> C {
+            var c = C(kind: "video", id: t, title: t, url: "https://youtube.com")
+            c.channel = ch; c.duration = d; c.domain = "youtube.com"
+            return c
+        }
+        func place(_ t: String, _ a: String, _ r: Double) -> C {
+            var c = C(kind: "place", id: t, title: t, url: "https://maps.google.com")
+            c.address = a; c.rating = r; c.ratingCount = 1200; c.openNow = true; c.distance = "0.4 km"
+            return c
+        }
+        let rows = [q("what time does the sun set", recent: true), q("what is computer", recent: true),
+                    q("Restaurants near me", recent: false)]
+        let steps: [(String, () -> Void)] = [
+            ("01-search", { self.setSurface(.search); self.search?.debugShow(.web, rows: rows) }),
+            ("02-search-typing", { self.search?.debugShow(.web, rows: Array(rows.prefix(2)), query: "weather tom") }),
+            ("03-youtube", { self.search?.debugShow(.youtube, browse: [
+                video("Lo-fi beats to study to", "Lofi Girl", "LIVE"),
+                video("Dune: Part Three | Official Trailer", "Warner Bros.", "2:31"),
+                video("How the iPhone keyboard works", "Marques Brownlee", "12:04")]) }),
+            ("04-maps", { self.search?.debugShow(.maps, browse: [
+                place("Blue Tokai Coffee", "Hauz Khas Village", 4.5),
+                place("Lodhi Garden", "Lodhi Road", 4.7)]) }),
+            ("05-translate", { self.setSurface(.translate) }),
+            ("06-translate-typed", { self.translatePanel?.editor.setText("see you tomorrow") }),
+            ("07-translate-list", { self.translatePanel?.debugPick(.to) }),
+            ("08-ask", { self.setSurface(.none); self.openBar(autoRun: nil) }),
+            ("09-shorten", { self.setSurface(.shorten) }),
+            ("10-shorten-typed", { self.shortenPanel?.editor.setText("https://www.example.com/a/very/long/link?ref=newsletter") }),
+            ("11-done", { self.setSurface(.none) }),
+        ]
+        func run(_ i: Int) {
+            guard i < steps.count else { return }
+            steps[i].1()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                guard let self else { return }
+                let size = self.view.bounds.size
+                let image = UIGraphicsImageRenderer(size: size).image { _ in
+                    self.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+                }
+                try? image.pngData()?.write(to: out.appendingPathComponent("\(steps[i].0).png"))
+                run(i + 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { run(0) }
     }
 }
