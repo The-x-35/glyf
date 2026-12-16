@@ -15,9 +15,9 @@ final class VoiceLetters: UIView {
     /// Where the river runs, in this view's coordinates.
     var band: CGRect = .zero { didSet { if band.width != oldValue.width { seed() } } }
     var ink: UIColor = .label { didSet { attrCache.removeAll() } }
-    /// Letters have reached their places: the text may show everything
-    /// before this UTF-16 offset.
-    var onLanded: ((Int) -> Void)?
+    /// These letters (UTF-16 offsets) have reached their places: the text
+    /// shows each one now. Each lands on its own; none waits for another.
+    var onLanded: (([Int]) -> Void)?
 
     static let anyGlyph = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@$%&*+=?!/<>")
     /// Characters by how much ink they carry, light to heavy.
@@ -88,8 +88,12 @@ final class VoiceLetters: UIView {
         for i in rises.indices { if let p = places[rises[i].key] { rises[i].x1 = p.x; rises[i].y1 = p.y } }
     }
 
-    /// The recognizer changed its last words: their letters in flight go.
-    func drop(from key: Int) { rises.removeAll { $0.key >= key } }
+    /// The recognizer rewrote these letters: they stop flying (the text
+    /// shows the new ones in place).
+    func drop(_ keys: Set<Int>) { if !keys.isEmpty { rises.removeAll { keys.contains($0.key) } } }
+
+    /// Letters still in the air.
+    var flying: Set<Int> { Set(rises.map(\.key)) }
 
     func clearRises() { rises.removeAll() }
 
@@ -193,16 +197,12 @@ final class VoiceLetters: UIView {
                 }
             }
         }
-        // Hand the landed letters to the text, in order: a letter is shown
-        // there once it and every letter before it have arrived.
-        var reached: Int?
-        for r in rises {
-            guard clock >= r.start + r.dur else { break }
-            reached = r.key + r.ch.utf16.count
-        }
-        if let reached {
-            rises.removeAll { $0.key < reached }
-            onLanded?(reached)
+        // Hand each landed letter to the text as it arrives.
+        let landed = rises.filter { clock >= $0.start + $0.dur }.map(\.key)
+        if !landed.isEmpty {
+            let set = Set(landed)
+            rises.removeAll { set.contains($0.key) }
+            onLanded?(landed)
         }
     }
 

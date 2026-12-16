@@ -53,8 +53,9 @@ final class VoicePanel: UIView {
     private var shownText = ""
     private var freshFrom = 0
     /// UTF-16 offsets: shown in the text up to here, sent rising up to here.
-    private var landedUpTo = 0
-    private var risenUpTo = 0
+    /// Letters still rising (UTF-16 offset → length): clear in the text
+    /// until each lands.
+    private var rising: [Int: Int] = [:]
     private var settleWork: DispatchWorkItem?
 
     init() {
@@ -121,12 +122,11 @@ final class VoicePanel: UIView {
         for v in [textClip, ribbon, status, closeButton, pill, doneButton] as [UIView] {
             contents.addSubview(v)
         }
-        ribbon.onLanded = { [weak self] upTo in
+        ribbon.onLanded = { [weak self] keys in
             guard let self else { return }
-            let next = min(self.shownText.utf16.count, max(self.landedUpTo, upTo))
-            guard next != self.landedUpTo else { return }
-            self.landedUpTo = next
-            self.renderText(animatedFresh: false)
+            var changed = false
+            for k in keys where self.rising.removeValue(forKey: k) != nil { changed = true }
+            if changed { self.renderText(animatedFresh: false) }
         }
         applyPalette()
         show(.opening)
@@ -293,29 +293,42 @@ final class VoicePanel: UIView {
         // so only what differs from before is new.
         let common = zip(shownText, text).prefix(while: { $0 == $1 }).count
         freshFrom = common
+        let old16 = Array(shownText.utf16), new16 = Array(text.utf16)
+        let same16 = zip(old16, new16).prefix(while: { $0 == $1 }).count
         shownText = text
-        let total = text.utf16.count
-        // The recognizer keeps revising what it already heard (a comma, a
-        // capital, a better word). That is not new speech: what had landed
-        // stays shown, changed in place, and only words past the end rise.
-        // (Counting from the first changed letter made a whole sentence
-        // vanish and fly up again: Arpit, 16 Dec, "it restarts".)
-        landedUpTo = min(landedUpTo, total)
-        risenUpTo = min(risenUpTo, total)
+
         guard !Glass.reduceMotion, ribbon.band.width > 0, case .listening = mode else {
-            landedUpTo = total; risenUpTo = total
+            rising = [:]
             ribbon.clearRises()
             renderText(animatedFresh: true)
             return
         }
-        // The real letters rise out of the river and land in the sentence;
-        // until each lands its place in the text stays empty.
-        ribbon.drop(from: total)
+        // The recognizer keeps rewriting what it already sent ("We make" →
+        // "Let me make", a comma, a capital). Rewritten letters show in place
+        // at once; nothing in the air lands on a letter that changed, and
+        // nothing already shown flies up again (Arpit, 16 Dec: letters piled
+        // on top of each other after the text scrolled).
+        let rewritten = Set(rising.keys.filter { $0 >= same16 })
+        ribbon.drop(rewritten)
+        for k in rewritten { rising[k] = nil }
+        // Only letters past everything heard before are new and rise.
+        let firstNew = max(same16, old16.count)
         renderText(animatedFresh: false)
-        let places = letterPlaces(from: landedUpTo)
-        ribbon.retarget(Dictionary(places.map { ($0.key, $0.at) }, uniquingKeysWith: { a, _ in a }))
-        ribbon.rise(places.filter { $0.key >= risenUpTo }, size: textSize)
-        risenUpTo = total
+        let places = letterPlaces(from: min(firstNew, rising.keys.min() ?? firstNew))
+        let clipTop = textClip.convert(CGPoint.zero, to: ribbon).y - textLine * 0.5
+        var at: [Int: CGPoint] = [:]
+        var fresh: [(key: Int, ch: String, at: CGPoint)] = []
+        for p in places {
+            if p.key >= firstNew { fresh.append(p) } else if rising[p.key] != nil { at[p.key] = p.at }
+        }
+        // A letter whose place scrolled out of sight, or vanished, just shows.
+        let lost = Set(rising.keys.filter { at[$0] == nil || at[$0]!.y < clipTop })
+        ribbon.drop(lost)
+        for k in lost { rising[k] = nil }
+        ribbon.retarget(at)
+        ribbon.rise(fresh, size: textSize)
+        for f in fresh { rising[f.key] = f.ch.utf16.count }
+        renderText(animatedFresh: false)
     }
 
     /// Where each character from a UTF-16 offset on is drawn in the text,
@@ -358,9 +371,8 @@ final class VoicePanel: UIView {
         ])
         // Letters still rising stay clear here: the river draws them.
         let total16 = shownText.utf16.count
-        if landedUpTo < total16 {
-            s.addAttribute(.foregroundColor, value: UIColor.clear,
-                           range: NSRange(location: landedUpTo, length: total16 - landedUpTo))
+        for (k, n) in rising where k + n <= total16 {
+            s.addAttribute(.foregroundColor, value: UIColor.clear, range: NSRange(location: k, length: n))
         }
         if animatedFresh, freshFrom < shownText.count, !Glass.reduceMotion {
             let start = shownText.index(shownText.startIndex, offsetBy: freshFrom)

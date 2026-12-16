@@ -47,7 +47,7 @@ final class VoicePanelFrames: XCTestCase {
         var nextWord = start.addingTimeInterval(0.4)
         var nextShot = start
         var i = 0
-        let end = start.addingTimeInterval(Double(words.count) * 0.28 + 2.5)
+        let end = start.addingTimeInterval(Double(words.count) * 0.28 + 4.5)
         // The words on screen, as drawn this frame (not where they are headed).
         let label = { panel.subviews.flatMap(\.subviews).first { $0.accessibilityIdentifier == nil && $0.clipsToBounds && $0.layer.mask != nil }?.subviews.first as? UILabel }
         var lastY: CGFloat?
@@ -67,6 +67,9 @@ final class VoicePanelFrames: XCTestCase {
                 // The recognizer revises words it already sent (a capital
                 // here): those letters stay put, nothing flies up again.
                 if i == 22 { shown = shown.replacingOccurrences(of: "italian", with: "Italian") }
+                // A bigger rewrite right after a line scrolled, while letters
+                // are still in the air: the last words come back different.
+                if i == 31 { shown = words[0..<29].joined(separator: " ") + " Let me make" }
                 panel.show(.listening(shown))
                 nextWord = now.addingTimeInterval(i == 8 ? 1.2 : 0.28)  // a pause after the question
             }
@@ -86,6 +89,15 @@ final class VoicePanelFrames: XCTestCase {
         XCTAssertGreaterThan(moves, 0, "the text never scrolled")
         XCTAssertLessThan(biggestStep, 12, "the text jumped \(biggestStep)pt in one frame")
         print("voice-scroll: \(moves) moving frames, biggest step \(biggestStep)pt")
+        // Every letter has landed: none is left hidden in the text.
+        if let l = label(), let a = l.attributedText {
+            var clear = 0
+            a.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: a.length)) { v, r, _ in
+                if let c = v as? UIColor, c.cgColor.alpha == 0 { clear += r.length; print("voice-hidden: \(r.location) \((a.string as NSString).substring(with: r))") }
+            }
+            XCTAssertEqual(clear, 0, "letters still hidden in the text after it settled")
+            XCTAssertTrue(a.string.contains("Let me make"), a.string)
+        }
         XCTAssertEqual(river?.band, firstBand, "the river moved once words came")
         XCTAssertGreaterThan(firstBand?.minY ?? 0, window.bounds.height * 0.6, "the river starts mid-panel")
         // The words never run into the river: the text box ends above it.
