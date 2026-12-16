@@ -219,21 +219,22 @@ final class GlyfEngineTests: XCTestCase {
 
     // MARK: Settings migration
 
-    /// A file from before v9 starts over once from the new default strip
-    /// (Arpit, 2026-10-06: "from top bar remove mic and translate and instead
-    /// add calendar and temp mail for default"), with no mic; after that the
-    /// person's own order is kept under Search, and new tools join the end.
-    func testToolbarOrderMigrationAddsNewItemsAndLeadsWithSearch() {
+    /// An older file starts over once from the current default strip:
+    /// Voice on the right end, Search in the g menu (16 Dec 2026). After
+    /// that the person's own order is kept, and new tools join the end.
+    func testToolbarOrderMigrationAddsNewItemsAndMovesSearchToTheMenu() {
         var old = GlyfSettings()
-        old.toolbarOrder = ["dictation", "settings"]
-        old.schemaVersion = 1
-        XCTAssertEqual(SettingsStore.migrated(old).toolbarOrder, GlyfSettings.Toolbar.defaultOrder)
+        old.toolbarOrder = ["search", "clipboard", "vault", "calendar", "tempmail"]
+        old.schemaVersion = 9
+        let reset = SettingsStore.migrated(old)
+        XCTAssertEqual(reset.toolbarOrder, ["clipboard", "vault", "calendar", "tempmail", "dictation"])
+        XCTAssertFalse(reset.stripTools.contains("search"))
+        XCTAssertEqual(reset.stripTools.last, "dictation")
         var mine = GlyfSettings()
         mine.toolbarOrder = ["vault", "translate"]
-        mine.schemaVersion = 9
+        mine.schemaVersion = 10
         let s = SettingsStore.migrated(mine)
-        XCTAssertEqual(Array(s.toolbarOrder.prefix(3)), ["search", "vault", "translate"],
-                       "the person's own order survives under Search")
+        XCTAssertEqual(Array(s.toolbarOrder.prefix(2)), ["vault", "translate"], "the person's own order survives")
         XCTAssertTrue(Set(GlyfSettings.Toolbar.defaultOrder).isSubset(of: Set(s.toolbarOrder)))
     }
 
@@ -251,7 +252,7 @@ final class GlyfEngineTests: XCTestCase {
             "s": "surface:vault",        // old vault key → moves to V
         ]
         let s = SettingsStore.migrated(old)
-        XCTAssertEqual(s.schemaVersion, 9)
+        XCTAssertEqual(s.schemaVersion, 10)
         XCTAssertEqual(s.bindings["t"], "surface:translate-hud")
         XCTAssertEqual(s.bindings["n"], "user.abc")
         XCTAssertNil(s.bindings["p"])
@@ -2155,5 +2156,31 @@ final class GlyfEngineTests: XCTestCase {
             if let got = Smart.question(in: text) { failures.append("'\(text)' gave '\(got)', wanted none") }
         }
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+}
+
+/// A pause in speech: Apple's recognizer starts its transcript over, and
+/// the earlier words are kept (16 Dec 2026).
+final class SpeechCarryTests: XCTestCase {
+    func testARestartAfterAPauseKeepsTheEarlierWords() {
+        XCTAssertTrue(SpeechCarry.restarted(previous: "Hello, how are you", previousStart: 0.2, next: "Meet me at", nextStart: 3.1))
+        XCTAssertTrue(SpeechCarry.restarted(previous: "Hello, how are you", previousStart: nil, next: "Meet me", nextStart: nil))
+        XCTAssertEqual(SpeechCarry.join("Hello, how are you", "meet me at 5"), "Hello, how are you meet me at 5")
+    }
+
+    func testAGrowingTranscriptIsNotARestart() {
+        XCTAssertFalse(SpeechCarry.restarted(previous: "Hello how", previousStart: 0.2, next: "Hello, how are you", nextStart: 0.2))
+        XCTAssertFalse(SpeechCarry.restarted(previous: "", previousStart: nil, next: "Hello", nextStart: 0.3))
+        // A correction that shortens the same opening words is no restart.
+        XCTAssertFalse(SpeechCarry.restarted(previous: "Hello how are you doing", previousStart: 0.2, next: "Hello how are", nextStart: 0.2))
+    }
+}
+
+final class SearchKeysTests: XCTestCase {
+    func testReturnRunsANewQueryAndClosesOtherwise() {
+        XCTAssertTrue(SearchKeys.returnCloses(query: "", lastSubmitted: nil))
+        XCTAssertFalse(SearchKeys.returnCloses(query: "coffee", lastSubmitted: nil))
+        XCTAssertTrue(SearchKeys.returnCloses(query: "coffee", lastSubmitted: "coffee"))
+        XCTAssertFalse(SearchKeys.returnCloses(query: "coffee near me", lastSubmitted: "coffee"))
     }
 }

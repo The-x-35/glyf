@@ -1687,9 +1687,13 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         searchStatusView?.text = if (rows.isEmpty()) "No contacts named “$q”" else ""
     }
 
+    /** The query last run, so a second Return on it closes Search. */
+    private var lastSearchSubmitted: String? = null
+
     private fun submitSearch() {
         val q = searchQuery.trim()
         if (q.isEmpty()) return
+        lastSearchSubmitted = q
         if (searchTab == "contacts") {
             val rows = contactMatches(q)
             if (rows.isEmpty()) {
@@ -1992,6 +1996,7 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
 
     private fun exitSearch() {
         searchActive = false
+        lastSearchSubmitted = null
         dismissLanding()
         dismissSearchResults()
         searchChipsRow?.let { root.removeView(it) }
@@ -2048,8 +2053,12 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
             return
         }
         if (searchActive) {
+            // Backspace on an empty box closes Search; Return runs a new
+            // query, and on an empty box or the query that already ran it
+            // closes Search (Arpit, 16 Dec).
+            if (id == "delete" && searchQuery.isEmpty()) { exitSearch(); return }
             typeIntoStrip(id, char, searchQuery, { searchQuery = it; renderQuery(); searchQueryChanged() }) {
-                submitSearch()
+                if (SearchKeys.returnCloses(searchQuery.trim(), lastSearchSubmitted)) exitSearch() else submitSearch()
             }
             return
         }

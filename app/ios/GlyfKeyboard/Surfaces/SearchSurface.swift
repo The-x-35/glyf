@@ -443,9 +443,24 @@ final class SearchSurface: UIView, UITableViewDataSource, UITableViewDelegate {
         delegate?.searchActivated(queryEditor)
     }
 
+    /// The query last run, so a second Return on it closes Search.
+    private(set) var lastSubmitted: String?
+
+    /// What Return should do now (16 Dec 2026, Arpit: Return should close
+    /// Search): an empty box, or the query that already ran, closes it; a
+    /// new query runs.
+    var returnCloses: Bool {
+        let q = queryEditor.text.trimmingCharacters(in: .whitespaces)
+        return SearchKeys.returnCloses(query: q, lastSubmitted: lastSubmitted)
+    }
+
+    /// Backspace on an empty box closes Search.
+    var queryIsEmpty: Bool { queryEditor.text.isEmpty }
+
     func submit() {
         let q = queryEditor.text.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
+        lastSubmitted = q
         task?.cancel()
         if tab == .contacts {
             showContactMatches(q)

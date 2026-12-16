@@ -610,3 +610,10 @@ enum HostTap {
 
     static func leavesSearch(sinceOwnWrite seconds: Double) -> Bool { seconds > ownWriteWindow }
 }
+
+/// Return and backspace in Search (pure, tested).
+enum SearchKeys {
+    static func returnCloses(query: String, lastSubmitted: String?) -> Bool {
+        query.isEmpty || query == lastSubmitted
+    }
+}

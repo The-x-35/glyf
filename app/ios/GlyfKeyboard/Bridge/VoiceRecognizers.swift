@@ -29,6 +29,12 @@ final class SpeechRecognizer: VoiceRecognizer {
     private var task: SFSpeechRecognitionTask?
     private var latest = ""
     private var done = false
+    /// What was said before a pause. Apple's on-device recognizer starts its
+    /// transcript over after a pause without marking the earlier words
+    /// final, so "hello, how are you … meet me at 5" came back as only
+    /// "meet me at 5" (Arpit, 16 Dec). The earlier words are kept here.
+    private var committed = ""
+    private var firstStart: TimeInterval?
 
     override func begin() {
         guard let recognizer, recognizer.isAvailable else {
@@ -57,12 +63,19 @@ final class SpeechRecognizer: VoiceRecognizer {
             DispatchQueue.main.async {
                 guard let self, !self.done else { return }
                 if let result {
-                    self.latest = result.bestTranscription.formattedString
+                    let text = result.bestTranscription.formattedString
+                    let start = result.bestTranscription.segments.first?.timestamp
+                    if SpeechCarry.restarted(previous: self.latest, previousStart: self.firstStart, next: text, nextStart: start) {
+                        self.committed = SpeechCarry.join(self.committed, self.latest)
+                    }
+                    self.firstStart = start
+                    self.latest = text
+                    let all = SpeechCarry.join(self.committed, text)
                     if result.isFinal {
                         self.done = true
-                        self.onFinal?(self.latest)
+                        self.onFinal?(all)
                     } else {
-                        self.onPartial?(self.latest)
+                        self.onPartial?(all)
                     }
                 } else if let error {
                     self.done = true
@@ -70,7 +83,8 @@ final class SpeechRecognizer: VoiceRecognizer {
                     Logger(subsystem: "so.glyf.app", category: "voice")
                         .error("GLYF_VOICE speech error \(e.domain, privacy: .public) \(e.code) \(e.localizedDescription, privacy: .public)")
                     // "No speech detected" after stop is an empty result, not a failure.
-                    self.latest.isEmpty ? self.onError?("Didn't catch that") : self.onFinal?(self.latest)
+                    let all = SpeechCarry.join(self.committed, self.latest)
+                    all.isEmpty ? self.onError?("Didn't catch that") : self.onFinal?(all)
                 }
             }
         }

@@ -724,3 +724,25 @@ struct VoiceMachine {
         if handled.count > 32 { handled.removeFirst(handled.count - 32) }
     }
 }
+
+/// Telling a transcript that started over after a pause from one that is
+/// still growing (pure, so it can be tested).
+enum SpeechCarry {
+    /// The recognizer began a new stretch: its first word now starts later
+    /// than before (the earlier words were dropped from the transcript), or
+    /// what it says no longer begins with what it said a moment ago.
+    static func restarted(previous: String, previousStart: TimeInterval?, next: String, nextStart: TimeInterval?) -> Bool {
+        let prev = previous.trimmingCharacters(in: .whitespaces)
+        guard !prev.isEmpty else { return false }
+        if let a = previousStart, let b = nextStart, b > a + 0.5 { return true }
+        let firstWord = { (s: String) in s.split(separator: " ").first.map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? "" }
+        return next.count + 3 < prev.count && firstWord(next) != firstWord(prev)
+    }
+
+    static func join(_ a: String, _ b: String) -> String {
+        let a = a.trimmingCharacters(in: .whitespaces), b = b.trimmingCharacters(in: .whitespaces)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return a + " " + b
+    }
+}

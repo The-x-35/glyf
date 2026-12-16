@@ -20,7 +20,7 @@ struct LenientString: Codable, Equatable {
 struct GlyfSettings: Codable, Equatable {
     /// Bumped when defaults change; load() migrates older files additively.
     /// Optional so files written before the field existed still decode.
-    var schemaVersion: Int? = 9
+    var schemaVersion: Int? = 10
     var haptics: Bool = true
     var keyClicks: Bool = true
     var numberRow: Bool = false
@@ -281,7 +281,10 @@ struct GlyfSettings: Codable, Equatable {
         /// where iOS puts it. Users can add anything back (Toolbar screen).
         /// Arpit, 2026-10-06: "from top bar remove mic and translate and
         /// instead add calendar and temp mail for default".
-        static let defaultOrder = ["search", "clipboard", "vault", "calendar", "tempmail"]
+        /// Voice on the strip's right end, Search in the g menu (Arpit,
+        /// 16 Dec 2026: "move search inside the glyf icons ... move the voice
+        /// button in the rightmost section after temporary email").
+        static let defaultOrder = ["clipboard", "vault", "calendar", "tempmail", "dictation"]
 
         /// Tools folded into another (user, 2026-09-29): the keys have an
         /// emoji key, so the menu offers GIFs; Keys said what My glyfs says;
@@ -342,10 +345,6 @@ enum SettingsStore {
         var s = old
         s.backendURL = GlyfSettings.productionized(s.backendURL)
         // Additive migration: new toolbar items appear even for old files.
-        // Search leads (Gboard parity); anything else joins at the end.
-        if !s.toolbarOrder.contains("search") {
-            s.toolbarOrder.insert("search", at: 0)
-        }
         for id in GlyfSettings.Toolbar.defaultOrder where !s.toolbarOrder.contains(id) {
             s.toolbarOrder.append(id)
         }
@@ -429,6 +428,13 @@ enum SettingsStore {
             s.toolbarOrder = GlyfSettings.Toolbar.defaultOrder
             s.toolbarHidden = []
             s.schemaVersion = 9
+        }
+        // v9 → v10: every saved strip starts over once more: Voice on the
+        // right end, Search into the g menu (16 Dec 2026).
+        if (s.schemaVersion ?? 1) < 10 {
+            s.toolbarOrder = GlyfSettings.Toolbar.defaultOrder
+            s.toolbarHidden = []
+            s.schemaVersion = 10
         }
         // Voice (id "dictation") is back on iOS since 2026-11-04: the app
         // listens for the keyboard (VoiceLink), so it lives in the g menu

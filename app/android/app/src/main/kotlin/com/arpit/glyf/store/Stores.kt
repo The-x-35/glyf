@@ -37,7 +37,9 @@ object SettingsStore {
 
     /** The strip's tools for anyone who hasn't moved them (iOS
      *  GlyfSettings.Toolbar.defaultOrder). */
-    val DEFAULT_STRIP = listOf("search", "clipboard", "vault", "calendar", "tempmail")
+    /** Voice on the strip's right end, Search in the g menu (Arpit, 16 Dec
+     *  2026), as on iOS. */
+    val DEFAULT_STRIP = listOf("clipboard", "vault", "calendar", "tempmail", "dictation")
 
     /** The deployed API. Changing the domain? This is the only place. */
     const val PRODUCTION_BACKEND = "https://api.tryglyf.com"
@@ -72,7 +74,7 @@ object SettingsStore {
     }
 
     fun defaults(): JSONObject = JSONObject().apply {
-        put("schemaVersion", 9)
+        put("schemaVersion", 10)
         put("haptics", true)
         put("keyClicks", true)
         put("numberRow", false)
@@ -211,13 +213,20 @@ object SettingsStore {
             current.put("schemaVersion", 9)
             changed = true
         }
-        // Every load, as on iOS: Search leads the strip and the default tools
-        // are all present (anyone can hide one; losing one is a bug).
+        // v9 → v10: once more, Voice on the right end and Search into the g
+        // menu (16 Dec 2026).
+        if (current.optInt("schemaVersion", 1) < 10) {
+            current.put("toolbarOrder", JSONArray(DEFAULT_STRIP))
+            current.put("toolbarHidden", JSONArray())
+            current.put("schemaVersion", 10)
+            changed = true
+        }
+        // Every load, as on iOS: the default tools are all present (anyone can
+        // hide one; losing one is a bug).
         run {
             val order = current.optJSONArray("toolbarOrder") ?: JSONArray()
             val ids = (0 until order.length()).map { order.optString(it) }.toMutableList()
             val before = ids.toList()
-            if ("search" !in ids) ids.add(0, "search")
             for (id in DEFAULT_STRIP) {
                 if (id !in ids) ids.add(id)
             }

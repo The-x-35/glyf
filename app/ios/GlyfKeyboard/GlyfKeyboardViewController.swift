@@ -1376,6 +1376,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
             search = sv
             inlineTarget = sv.queryEditor
             sv.queryEditor.isActive = true
+            searchHostContext = hostContextKey
             // A search starts in lowercase, as Apple's and Gboard's do,
             // whatever capital the message field was about to get.
             keyboardView.syncAutoShift(wantsCapital: false)
@@ -1572,6 +1573,26 @@ final class GlyfKeyboardViewController: UIInputViewController {
     /// When the keyboard itself last wrote to or moved in the host field, so
     /// a caret move it caused isn't taken for the person tapping the field.
     private var lastHostWrite: CFTimeInterval = 0
+    /// The chat's text around the caret when Search opened (or after its own
+    /// paste): a different one later means the person tapped the chat.
+    private var searchHostContext: String?
+
+    private var hostContextKey: String {
+        (textDocumentProxy.documentContextBeforeInput ?? "") + "\u{0}" + (textDocumentProxy.documentContextAfterInput ?? "")
+    }
+
+    /// Back to the letters when the person tapped the chat while Search is
+    /// open. iOS often reports that as "text changed" rather than "selection
+    /// changed", so both ask here.
+    private func leaveSearchIfChatTapped() {
+        guard surface == .search else { return }
+        let sinceOwn = CACurrentMediaTime() - lastHostWrite
+        guard HostTap.leavesSearch(sinceOwnWrite: sinceOwn) else {
+            searchHostContext = hostContextKey
+            return
+        }
+        if let before = searchHostContext, before != hostContextKey { searchClosed() }
+    }
 
     func hostInsert(_ text: String) {
         lastHostWrite = CACurrentMediaTime()
@@ -1597,10 +1618,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         // Tapping the chat's own text box while Search is open means "back
         // to typing": the keys go back to the message (Arpit, 16 Dec: only
         // the ✕ closed it and people felt stuck).
-        if surface == .search,
-           HostTap.leavesSearch(sinceOwnWrite: CACurrentMediaTime() - lastHostWrite) {
-            searchClosed()
-        }
+        leaveSearchIfChatTapped()
     }
 
     override func selectionWillChange(_ textInput: UITextInput?) {
@@ -1612,6 +1630,7 @@ final class GlyfKeyboardViewController: UIInputViewController {
         super.textDidChange(textInput)
         let t0 = Perf.mark()
         forgetBefore() // the document moved — whoever moved it
+        leaveSearchIfChatTapped()
         Perf.reportHostReads()
         // The app may have changed settings while we are up (its tour does),
         // but that is a stat of a file on disk and this runs on EVERY
@@ -2788,6 +2807,11 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
     }
 
     func kbDeleteBackward() {
+        // Backspace on an empty search box closes Search (Arpit, 16 Dec).
+        if inlineTarget != nil, surface == .search, search?.queryIsEmpty == true {
+            searchClosed()
+            return
+        }
         if let editor = inlineTarget {
             editor.deleteBackward()
             return
@@ -2900,8 +2924,9 @@ extension GlyfKeyboardViewController: KeyboardViewDelegate {
             return
         }
         if inlineTarget != nil, surface == .search {
-            // Return = run the search (Gboard parity); the query stays live.
-            search?.submit()
+            // Return runs a new query; on an empty box, or the query that
+            // already ran, it closes Search (Arpit, 16 Dec).
+            if search?.returnCloses == true { searchClosed() } else { search?.submit() }
             return
         }
         if inlineTarget != nil, surface == .emoji {
@@ -4871,6 +4896,7 @@ extension GlyfKeyboardViewController: SearchSurfaceDelegate {
         inlineTarget = nil
         hostInsert(Self.spaced(text, after: beforeContext))
         inlineTarget = target
+        searchHostContext = hostContextKey
     }
 
     /// A pasted card or contact must not weld itself onto the word before

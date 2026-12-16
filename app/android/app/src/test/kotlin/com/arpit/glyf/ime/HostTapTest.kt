@@ -13,3 +13,12 @@ class HostTapTest {
         assertFalse(HostTap.leavesSearch(HostTap.OWN_WRITE_MS))
     }
 }
+
+class SearchKeysTest {
+    @Test fun returnRunsANewQueryAndClosesOtherwise() {
+        assertTrue(SearchKeys.returnCloses("", null))
+        assertFalse(SearchKeys.returnCloses("coffee", null))
+        assertTrue(SearchKeys.returnCloses("coffee", "coffee"))
+        assertFalse(SearchKeys.returnCloses("coffee near me", "coffee"))
+    }
+}
