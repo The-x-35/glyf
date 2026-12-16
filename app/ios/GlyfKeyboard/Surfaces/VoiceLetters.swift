@@ -26,7 +26,10 @@ final class VoiceLetters: UIView {
     private struct Glyph { var x: CGFloat; let yo: CGFloat; let lane: Int; var ch: Character; let size: CGFloat }
     private struct Spark { var x, y: CGFloat; let vx, vy: CGFloat; var age: CGFloat; let life: CGFloat; let ch: Character }
     private struct Rise {
-        let key: Int; let ch: String; let x0: CGFloat; var x1, y1: CGFloat; let start, dur: CFTimeInterval
+        let key: Int; let ch: String; let x0: CGFloat; var x1, y1: CGFloat
+        /// Where it is heading right now: eases toward (x1, y1) when the text moves.
+        var tx, ty: CGFloat
+        let start, dur: CFTimeInterval
         let bend: CGFloat; let size: CGFloat; var y0: CGFloat?; var trailAt: CFTimeInterval
     }
     private struct Smoke { var x, y, age: CGFloat; let life: CGFloat; let ch: Character }
@@ -70,7 +73,8 @@ final class VoiceLetters: UIView {
         let now = clock
         for (i, l) in letters.enumerated() {
             let x0 = min(band.maxX - 18, max(band.minX + 18, l.at.x + .random(in: -14...14)))
-            rises.append(Rise(key: l.key, ch: l.ch, x0: x0, x1: l.at.x, y1: l.at.y, start: now + Double(i) * 0.055,
+            rises.append(Rise(key: l.key, ch: l.ch, x0: x0, x1: l.at.x, y1: l.at.y, tx: l.at.x, ty: l.at.y,
+                              start: now + Double(i) * 0.055,
                               dur: .random(in: 0.7...0.9), bend: .random(in: -18...18), size: size,
                               y0: nil, trailAt: 0))
         }
@@ -154,11 +158,18 @@ final class VoiceLetters: UIView {
                     cloud[i].ch = Self.fromRamp(core * 0.9 + .random(in: 0...0.1))
                 }
             }
-            if !calm, CGFloat.random(in: 0...1) < 0.55 * lvl + 0.1 {
+            if !calm, w > 48, CGFloat.random(in: 0...1) < 0.55 * lvl + 0.1 {
                 let x = CGFloat.random(in: (band.minX + 20)...(band.maxX - 20))
                 sparks.append(Spark(x: x, y: centre(x, lane: 1) - 6, vx: .random(in: -6...6), vy: .random(in: -34 ... -18),
                                     age: 0, life: .random(in: 0.6...1.1), ch: Self.anyGlyph.randomElement()!))
             }
+        }
+        // Letters whose place moved (the text slid up) glide there over the
+        // same 0.3 s the text takes, rather than jumping.
+        let follow = min(1, dt * 12)
+        for i in rises.indices {
+            rises[i].tx += (rises[i].x1 - rises[i].tx) * follow
+            rises[i].ty += (rises[i].y1 - rises[i].ty) * follow
         }
         for i in sparks.indices { sparks[i].age += dt; sparks[i].x += sparks[i].vx * dt; sparks[i].y += sparks[i].vy * dt }
         sparks.removeAll { $0.age >= $0.life }
@@ -197,8 +208,8 @@ final class VoiceLetters: UIView {
 
     private func position(_ r: Rise, q: CGFloat) -> CGPoint {
         let e = 1 - pow(1 - q, 3)
-        let y0 = r.y0 ?? r.y1
-        return CGPoint(x: r.x0 + (r.x1 - r.x0) * e + sin(e * .pi) * r.bend, y: y0 + (r.y1 - y0) * e)
+        let y0 = r.y0 ?? r.ty
+        return CGPoint(x: r.x0 + (r.tx - r.x0) * e + sin(e * .pi) * r.bend, y: y0 + (r.ty - y0) * e)
     }
 
     static func fromRamp(_ w: CGFloat) -> Character {

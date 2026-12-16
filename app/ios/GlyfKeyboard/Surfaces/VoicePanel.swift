@@ -295,9 +295,13 @@ final class VoicePanel: UIView {
         freshFrom = common
         shownText = text
         let total = text.utf16.count
-        let common16 = String(text.prefix(common)).utf16.count
-        landedUpTo = min(landedUpTo, common16)
-        risenUpTo = min(risenUpTo, common16)
+        // The recognizer keeps revising what it already heard (a comma, a
+        // capital, a better word). That is not new speech: what had landed
+        // stays shown, changed in place, and only words past the end rise.
+        // (Counting from the first changed letter made a whole sentence
+        // vanish and fly up again: Arpit, 16 Dec, "it restarts".)
+        landedUpTo = min(landedUpTo, total)
+        risenUpTo = min(risenUpTo, total)
         guard !Glass.reduceMotion, ribbon.band.width > 0, case .listening = mode else {
             landedUpTo = total; risenUpTo = total
             ribbon.clearRises()
@@ -306,7 +310,7 @@ final class VoicePanel: UIView {
         }
         // The real letters rise out of the river and land in the sentence;
         // until each lands its place in the text stays empty.
-        ribbon.drop(from: risenUpTo)
+        ribbon.drop(from: total)
         renderText(animatedFresh: false)
         let places = letterPlaces(from: landedUpTo)
         ribbon.retarget(Dictionary(places.map { ($0.key, $0.at) }, uniquingKeysWith: { a, _ in a }))
@@ -448,38 +452,24 @@ final class VoicePanel: UIView {
         pillChevron.frame = CGRect(x: pillW - 30, y: 0, width: 16, height: pillH)
 
         let below = row.maxY
-        if hasWords {
-            let ribbonH: CGFloat = h < 230 ? 44 : 56
-            let statusH: CGFloat = 18
-            status.font = .systemFont(ofSize: 13, weight: .medium)
-            status.frame = CGRect(x: 20, y: h - statusH - 4, width: w - 40, height: statusH)
-            let band = CGRect(x: 0, y: status.frame.minY - ribbonH, width: w, height: ribbonH)
-            ribbon.frame = bounds
-            ribbon.band = band
-            // The words start right under the buttons, whole lines only, and
-            // stop clear of the river (the river stays inside its band).
-            let top = below + 4
-            let room = max(0, band.minY - 6 - top)
-            // Three lines at most, then the words scroll up: a fourth sat
-            // too close to the river (Arpit, 16 Dec).
-            let lines = min(3, max(1, floor(room / textLine)))
-            let clipH = lines * textLine
-            textClip.frame = CGRect(x: 22, y: top, width: w - 44, height: clipH)
-            textClip.alpha = 1
-        } else {
-            let space = h - below
-            let ribbonH = min(96, space * 0.52)
-            status.font = .systemFont(ofSize: 16, weight: .medium)
-            let statusH: CGFloat = 22
-            let block = ribbonH + 4 + statusH
-            let top = below + (space - block) / 2 - 4
-            let band = CGRect(x: 0, y: top, width: w, height: ribbonH)
-            ribbon.frame = bounds
-            ribbon.band = band
-            status.frame = CGRect(x: 20, y: band.maxY + 4, width: w - 40, height: statusH)
-            textClip.frame = CGRect(x: 22, y: below + 8, width: w - 44, height: max(0, top - below - 8))
-            textClip.alpha = 0
-        }
+        // The river sits low from the first frame and never moves: it used
+        // to start in the middle and drop once words came (Arpit, 16 Dec:
+        // "keep it at the down place only from the beginning").
+        let ribbonH: CGFloat = h < 230 ? 44 : 56
+        let band = CGRect(x: 0, y: h - 18 - 4 - ribbonH, width: w, height: ribbonH)
+        status.font = .systemFont(ofSize: hasWords ? 13 : 15, weight: .medium)
+        status.frame = CGRect(x: 20, y: band.maxY, width: w - 40, height: h - band.maxY - 2)
+        ribbon.frame = bounds
+        ribbon.band = band
+        // The words start right under the buttons, whole lines only, and
+        // stop clear of the river (the river stays inside its band).
+        let top = below + 4
+        let room = max(0, band.minY - 6 - top)
+        // Three lines at most, then the words scroll up: a fourth sat
+        // too close to the river (Arpit, 16 Dec).
+        let lines = min(3, max(1, floor(room / textLine)))
+        textClip.frame = CGRect(x: 22, y: top, width: w - 44, height: lines * textLine)
+        textClip.alpha = hasWords ? 1 : 0
         layoutText()
         if let menu { layoutMenu(menu) }
     }
@@ -491,7 +481,20 @@ final class VoicePanel: UIView {
         let box = textClip.bounds
         guard box.width > 0 else { return }
         let need = ceil(textLabel.sizeThatFits(CGSize(width: box.width, height: .greatestFiniteMagnitude)).height)
-        textLabel.frame = CGRect(x: 0, y: min(0, box.height - need), width: box.width, height: need)
+        let target = CGRect(x: 0, y: min(0, box.height - need), width: box.width, height: need)
+        let old = textLabel.frame
+        if target.minY < old.minY - 0.5, old.width == target.width, window != nil, !Glass.reduceMotion {
+            // A new line: the text slides up into it instead of jumping a
+            // whole line in one frame (Arpit, 16 Dec: "it restarts ... make
+            // it smooth"). The label takes its new height where it stands,
+            // so the lines it had stay put, then glides to its new place.
+            textLabel.frame = CGRect(x: 0, y: old.minY, width: target.width, height: target.height)
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+                self.textLabel.frame = target
+            }
+        } else {
+            textLabel.frame = target
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         textFade.frame = box
