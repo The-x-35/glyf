@@ -448,7 +448,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (!Platform.isAndroid) {
       unawaited(_saveState({'step': 'setup', 'settingsTripAt': DateTime.now().toUtc().toIso8601String()}));
     }
-    GlyfBridge.openSettings();
+    // The steps float over Settings while they're taken (Arpit, 18 Dec).
+    GlyfBridge.openSettingsGuide('keyboard');
   }
 
   /// Android shows its keyboard picker only to an app with a box being typed

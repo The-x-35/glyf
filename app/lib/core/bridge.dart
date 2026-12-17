@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -95,6 +96,12 @@ abstract final class GlyfBridge {
   static Future<void> showImePicker() => _call<void>('showImePicker');
 
   static Future<void> openSettings() => _call<void>('openSettings');
+
+  /// Settings with the steps floating over it in picture in picture
+  /// (iOS; `kind` is 'keyboard' or 'paste'). Android opens its settings.
+  static Future<void> openSettingsGuide(String kind) => Platform.isIOS
+      ? _call<void>('openSettingsGuide', {'kind': kind})
+      : openSettings();
 
   /// Opens an https URL in the browser (OAuth consent).
   static Future<bool> openURL(String url) async =>

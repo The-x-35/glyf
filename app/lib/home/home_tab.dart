@@ -200,7 +200,7 @@ class _HomeTabState extends State<HomeTab> with WidgetsBindingObserver {
                     _statusRow(
                       'Keyboard enabled',
                       _keyboardEnabled,
-                      fix: GlyfBridge.openSettings,
+                      fix: () => GlyfBridge.openSettingsGuide('keyboard'),
                     ),
                     if (Platform.isAndroid)
                       _statusRow(
@@ -212,7 +212,7 @@ class _HomeTabState extends State<HomeTab> with WidgetsBindingObserver {
                       _statusRow(
                         'Full Access',
                         _fullAccess,
-                        fix: GlyfBridge.openSettings,
+                        fix: () => GlyfBridge.openSettingsGuide('keyboard'),
                       ),
                   ],
                 ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../build/build_tab.dart';
 import '../core/ai_consent.dart';
+import '../core/paste_prompt.dart';
 import '../core/bridge.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
@@ -49,6 +50,8 @@ class _AppShellState extends State<AppShell> {
     // Set up before "What Glyf sends" was asked: ask once, now.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (await AiConsent.needed() && mounted) await showAiConsentSheet(context);
+      // Then, once the keyboard is on: paste without iPhone asking each time.
+      if (mounted) await PastePrompt.maybeAsk(context);
     });
   }
 

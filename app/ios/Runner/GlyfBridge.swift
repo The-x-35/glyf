@@ -86,6 +86,11 @@ final class GlyfBridge {
                 UIApplication.shared.open(url)
             }
             result(true)
+        case "openSettingsGuide":
+            // Settings with the steps floating over it (SettingsGuide).
+            let kind = SettingsGuide.Kind(rawValue: (call.arguments as? [String: Any])?["kind"] as? String ?? "") ?? .keyboard
+            Task { @MainActor in SettingsGuide.shared.open(kind) }
+            result(true)
         case "openURL":
             // https links only (OAuth consent in the user's browser).
             if let s = (call.arguments as? [String: Any])?["url"] as? String,
