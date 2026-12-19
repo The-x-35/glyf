@@ -94,6 +94,11 @@ abstract final class Billing {
   @visibleForTesting
   static Future<bool> Function() reviewOpen = Auth.reviewSignInAvailable;
 
+  /// POST /billing/apple. The server refuses a free test purchase on any
+  /// account but App Review's, with a line the paywall shows.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function(List<String>) toServer = GlyfApi.appleBilling;
+
   static String? _environment;
   static bool _sells = false;
 
@@ -126,6 +131,7 @@ abstract final class Billing {
     _sells = false;
     isIOS = () => Platform.isIOS;
     reviewOpen = Auth.reviewSignInAvailable;
+    toServer = GlyfApi.appleBilling;
   }
 
   static String productFor(String plan, {required bool yearly}) => plan == 'max'
@@ -175,7 +181,7 @@ abstract final class Billing {
 
   static Future<BillingOutcome> _send(List<String> transactions) async {
     try {
-      final res = await GlyfApi.appleBilling(transactions);
+      final res = await toServer(transactions);
       final plan = res['plan'] as String? ?? 'free';
       await GlyfBridge.updateSharedSettings((s) {
         s['plan'] = plan;

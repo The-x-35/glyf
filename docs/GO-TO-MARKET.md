@@ -86,7 +86,7 @@ This brings money and a first core of daily users who type tickers and addresses
 - Share links for glyfs and skills (APPS.md section 7 lists "no share links").
 - A referral offer.
 - A store page: screenshots, preview video, keywords.
-- Plans are on sale in the App Store's own copy only (19 Dec 2026, `Billing.sells`): StoreKit's app transaction says `production`. TestFlight (the sandbox) stays greyed, except while the server's App Review switch (`REVIEW_MODE` with `REVIEW_PASSWORD`) is on, so App Review can buy the plans.
+- Plans are on sale in the App Store's own copy only (19 Dec 2026, `Billing.sells`): StoreKit's app transaction says `production`. TestFlight (the sandbox) stays greyed, except while the server's App Review switch (`REVIEW_MODE` with `REVIEW_PASSWORD`) is on, so App Review can buy the plans; the server grants a free sandbox purchase only to App Review's account (`review:appstore`) and tells anyone else that test purchases don't unlock plans.
 
 ---
 

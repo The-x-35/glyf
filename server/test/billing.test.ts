@@ -6,7 +6,8 @@ import { createPrivateKey, sign, X509Certificate } from "node:crypto";
 import Fastify from "fastify";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppleSignatureError, planOf, verifyAppleJws, type AppleTransaction } from "../src/lib/appstore.js";
-import { billingRoutes } from "../src/routes/billing.js";
+import { TEST_PURCHASE_REFUSED, billingRoutes, sandboxAllowed } from "../src/routes/billing.js";
+import { REVIEW_USER_ID } from "../src/routes/auth.js";
 import { Users, type SqlQuery } from "../src/lib/users.js";
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
@@ -38,7 +39,7 @@ function signJws(payload: object, chain: ReturnType<typeof makeChain>, x5c = [ch
 
 const tx = (over: Partial<AppleTransaction> = {}): AppleTransaction => ({
   transactionId: "2000000001", originalTransactionId: "2000000001", bundleId: "com.arpit.glyf",
-  productId: "com.arpit.glyf.plus.monthly", expiresDate: Date.now() + 30 * DAY, environment: "Sandbox", ...over,
+  productId: "com.arpit.glyf.plus.monthly", expiresDate: Date.now() + 30 * DAY, environment: "Production", ...over,
 });
 
 describe("Apple's signed transactions", () => {
@@ -190,4 +191,41 @@ describe("POST /billing/apple", () => {
       payload: { signedPayload: b64url(JSON.stringify({ notificationType: "REFUND", data: { signedTransactionInfo: b64url(JSON.stringify(refunded)) } })) } });
     expect(await users.plan("google:7")).toBe("free");
   });
+
+  describe("free test purchases (Sandbox) unlock a plan only for App Review (19 Dec 2026)", () => {
+    it("grants App Review's account a Sandbox purchase", async () => {
+      const { users, send } = setup();
+      const res = await send(REVIEW_USER_ID, tx({ originalTransactionId: "review-buy", environment: "Sandbox",
+        productId: "com.arpit.glyf.max.monthly" }));
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ ok: true, plan: "max" });
+      expect(await users.plan(REVIEW_USER_ID)).toBe("max");
+    });
+
+    it("refuses anyone else's Sandbox purchase with a line the app shows, and keeps nothing", async () => {
+      const { users, send } = setup();
+      const res = await send("google:30", tx({ originalTransactionId: "tester-buy", environment: "Sandbox" }));
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ ok: false, plan: "free", error: TEST_PURCHASE_REFUSED });
+      expect(await users.plan("google:30")).toBe("free");
+      // Not bound to the tester either: App Review could still use it.
+      expect(await users.purchaseOwner("tester-buy")).toBeNull();
+    });
+
+    it("takes Production purchases from anyone, and skips a Sandbox one beside it", async () => {
+      const { users, send } = setup();
+      const res = await send("google:31", tx({ originalTransactionId: "real", environment: "Production" }),
+        tx({ originalTransactionId: "free", environment: "Sandbox", productId: "com.arpit.glyf.max.monthly" }));
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ ok: true, plan: "plus" });
+      expect(await users.plan("google:31")).toBe("plus");
+    });
+
+    it("decides by environment and account", () => {
+      expect(sandboxAllowed("Production", "google:1")).toBe(true);
+      expect(sandboxAllowed("Sandbox", REVIEW_USER_ID)).toBe(true);
+      expect(sandboxAllowed("Sandbox", "google:1")).toBe(false);
+    });
+  });
 });
+

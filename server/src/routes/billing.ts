@@ -5,6 +5,7 @@ import {
   type AppleTransaction, type VerifyOptions,
 } from "../lib/appstore.js";
 import { verifySession } from "../lib/identity.js";
+import { REVIEW_USER_ID } from "./auth.js";
 import { Users } from "../lib/users.js";
 
 /**
@@ -18,7 +19,20 @@ import { Users } from "../lib/users.js";
  * POST /billing/apple/notifications — Apple's own server tells us about
  * renewals, lapses and refunds (App Store Server Notifications v2), so a
  * plan keeps running, or stops, without the app being opened.
+ *
+ * Apple's sandbox (TestFlight, App Review) buys for free, so a Sandbox
+ * transaction unlocks a plan only for App Review's account (review:appstore,
+ * the review door's). Anyone else is told so and gets nothing (Arpit,
+ * 19 Dec 2026: "Only the review account gets them").
  */
+
+/** What a TestFlight tester sees after a free test purchase. */
+export const TEST_PURCHASE_REFUSED = "Test purchases don't unlock plans. Plans open with the App Store release";
+
+/** A free test purchase that may unlock a plan: only App Review's. */
+export function sandboxAllowed(environment: string | undefined, userId: string): boolean {
+  return environment !== "Sandbox" || userId === REVIEW_USER_ID;
+}
 
 const PurchaseSchema = z.object({
   transactions: z.array(z.string().min(20).max(20_000)).min(1).max(20),
@@ -67,6 +81,7 @@ export function billingRoutes(app: FastifyInstance, deps: BillingDeps = {}): voi
 
     let theirs = 0;
     let checked = 0;
+    let tests = 0;
     try {
       for (const jws of parsed.data.transactions) {
         let tx: AppleTransaction;
@@ -77,6 +92,11 @@ export function billingRoutes(app: FastifyInstance, deps: BillingDeps = {}): voi
           continue;
         }
         if (!ours(tx)) continue;
+        // A free test purchase on anyone but App Review: nothing kept.
+        if (!sandboxAllowed(tx.environment, id)) {
+          tests++;
+          continue;
+        }
         checked++;
         const granted = planOf(tx, tx.bundleId);
         const kept = await users.recordPurchase(id, {
@@ -89,7 +109,10 @@ export function billingRoutes(app: FastifyInstance, deps: BillingDeps = {}): voi
         if (!kept) theirs++;
       }
       const { plan, expiresAt } = await users.refreshPlan(id);
-      req.log.info({ plan, checked, theirs }, "billing_apple");
+      req.log.info({ plan, checked, theirs, tests }, "billing_apple");
+      if (checked === 0 && tests > 0) {
+        return reply.code(403).send({ ok: false, plan, error: TEST_PURCHASE_REFUSED });
+      }
       if (checked === 0) {
         return reply.code(400).send({ ok: false, plan, error: "That purchase couldn't be checked with Apple" });
       }
@@ -123,8 +146,9 @@ export function billingRoutes(app: FastifyInstance, deps: BillingDeps = {}): voi
       const tx = check(signedTransaction);
       if (!ours(tx)) return { ok: true };
       const owner = await users.purchaseOwner(tx.originalTransactionId);
-      // A subscription nobody has sent from the app yet waits for the app.
-      if (!owner) return { ok: true };
+      // A subscription nobody has sent from the app yet waits for the app;
+      // a test one counts only on App Review's account.
+      if (!owner || !sandboxAllowed(tx.environment, owner)) return { ok: true };
       const granted = planOf(tx, tx.bundleId);
       await users.recordPurchase(owner, {
         originalTransactionId: tx.originalTransactionId, productId: tx.productId,

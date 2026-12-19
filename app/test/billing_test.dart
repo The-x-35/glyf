@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glyf/core/billing.dart';
+import 'package:glyf/core/glyf_api.dart';
 import 'package:glyf/profile/paywall_sheet.dart';
 
 /// Plans on sale in the App Store's own copy only (Arpit, 19 Dec 2026: "on
@@ -35,6 +36,8 @@ void main() {
           return environment;
         case 'billingProducts':
           return products;
+        case 'billingPurchase':
+          return {'jws': 'header.payload.signature'};
       }
       return null;
     });
@@ -155,6 +158,25 @@ void main() {
     expect(find.text('Restore purchases'), findsNothing);
     expect(find.text('Close'), findsOneWidget);
     expect(calls, isNot(contains('billingProducts')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a TestFlight tester’s free test purchase during review: the server’s line, no plan',
+      (tester) async {
+    Billing.isIOS = () => true;
+    Billing.reviewOpen = () async => true;
+    Billing.toServer = (_) async => throw GlyfApiException(
+        "Test purchases don't unlock plans. Plans open with the App Store release");
+    environment = 'sandbox';
+    await openPaywall(tester);
+    await tester.ensureVisible(find.text('Get Plus'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Get Plus'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('billingPurchase'));
+    expect(find.text("Test purchases don't unlock plans. Plans open with the App Store release"), findsOneWidget);
+    // The sheet stays open, nothing bought.
+    expect(find.text('Upgrade Glyf'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
