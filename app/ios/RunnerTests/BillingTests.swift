@@ -72,3 +72,25 @@ final class BillingTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 }
+
+/// Which copies of Glyf sell the plans (19 Dec 2026): only the App Store's
+/// own. Its own class, so it runs where StoreKit testing can't.
+@MainActor
+final class BillingEnvironmentTests: XCTestCase {
+    func testOnlyTheAppStoreReadsAsProduction() {
+        XCTAssertEqual(Billing.environmentName(.production), "production")
+        XCTAssertEqual(Billing.environmentName(.sandbox), "sandbox")
+        XCTAssertEqual(Billing.environmentName(.xcode), "xcode")
+    }
+
+    func testAnEnvironmentStoreKitAddsLaterIsUnknown() {
+        XCTAssertEqual(Billing.environmentName(AppStore.Environment(rawValue: "LocalTesting")), "unknown")
+        XCTAssertEqual(Billing.environmentName(AppStore.Environment(rawValue: "")), "unknown")
+    }
+
+    func testADevelopmentBuildNeverAsksStoreKit() async {
+        // Tests run a debug build: it answers at once, and never "production".
+        let environment = await Billing.shared.environment()
+        XCTAssertTrue(["debug", "preview"].contains(environment), environment)
+    }
+}

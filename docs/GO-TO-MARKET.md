@@ -86,7 +86,7 @@ This brings money and a first core of daily users who type tickers and addresses
 - Share links for glyfs and skills (APPS.md section 7 lists "no share links").
 - A referral offer.
 - A store page: screenshots, preview video, keywords.
-- Plans are off sale (`Billing.onSale = false`) until the App Store release.
+- Plans are on sale in the App Store's own copy only (19 Dec 2026, `Billing.sells`): StoreKit's app transaction says `production`. TestFlight (the sandbox) stays greyed, except while the server's App Review switch (`REVIEW_MODE` with `REVIEW_PASSWORD`) is on, so App Review can buy the plans.
 
 ---
 
@@ -473,7 +473,7 @@ For one founder with almost no budget. Today is Wed 14 Oct 2026. Total cash need
 
 ### Week 2 (21–27 Oct): submit and seed
 
-- Turn the paywall on for release (`Billing.onSale`), set the yearly 7-day trial as an introductory offer, then submit v1.0 with the four plans to App Review. Only with Arpit's OK on the build number. **Arpit**
+- Turn the paywall on for release (done 19 Dec 2026: on in the App Store's copy, and in the sandbox during App Review), set the yearly 7-day trial as an introductory offer, then submit v1.0 with the four plans to App Review. Only with Arpit's OK on the build number. **Arpit**
 - Google Play: production release; finish Google OAuth verification (B12). **Arpit**
 - Seed the Skills hub with 50 strong skills; build the public skill pages (`tryglyf.com/s/<id>`). **Build**
 - Submit the Android build to the Solana dApp Store; apply for the Superteam India grant. **Arpit**

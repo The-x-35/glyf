@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import {
-  CryptoPayments, USDC_MAINNET, base58Decode, base58Encode, findPayment, httpRpc, isSolanaAddress,
+  CRYPTO_LAUNCH_PRICES, CRYPTO_PRICES, CryptoPayments, USDC_MAINNET, base58Decode, cryptoQuote, cryptoQuotes, noPayments, base58Encode, findPayment, httpRpc, isSolanaAddress,
   newReference, received, solanaPayUrl, usdcUnits, type Rpc,
 } from "../src/lib/cryptopay.js";
 import { cryptoPayRoutes } from "../src/routes/cryptopay.js";
@@ -31,6 +31,17 @@ function memoryDb() {
     if (t.startsWith("select reference, user_id, plan, period, amount")) {
       const row = payments.get(p[0] as string);
       return row ? [row] : [];
+    }
+    if (t.startsWith("select plan, period, count(*)::int as n from glyf_crypto_payments")) {
+      const counts = new Map<string, { plan: unknown; period: unknown; n: number }>();
+      for (const r of payments.values()) {
+        if (r.user_id !== p[0] || r.signature === null) continue;
+        const key = `${r.plan}.${r.period}`;
+        const had = counts.get(key) ?? { plan: r.plan, period: r.period, n: 0 };
+        had.n += 1;
+        counts.set(key, had);
+      }
+      return [...counts.values()];
     }
     if (t.startsWith("update glyf_crypto_payments set signature = $2")) {
       const row = payments.get(p[0] as string);
@@ -228,7 +239,12 @@ describe("/billing/crypto", () => {
     const { app, auth } = setup();
     const on = (await app.inject({ method: "GET", url: "/billing/crypto", headers: auth("google:1") })).json();
     expect(on).toMatchObject({ ok: true, enabled: true, token: "USDC", mint: USDC_MAINNET,
-      prices: { plus: { month: 2, year: 20 }, max: { month: 5, year: 50 } } });
+      prices: { plus: { month: 5, year: 50 }, max: { month: 10, year: 100 } },
+      launch: { prices: { plus: { month: 2, year: 20 }, max: { month: 5, year: 50 } }, periods: { month: 6, year: 1 } },
+      quotes: {
+        plus: { month: { amount: 2, list: 5, intro: true, introLeft: 6 }, year: { amount: 20, list: 50, intro: true, introLeft: 1 } },
+        max: { month: { amount: 5, list: 10, intro: true, introLeft: 6 }, year: { amount: 50, list: 100, intro: true, introLeft: 1 } },
+      } });
   });
 
   it("needs a session", async () => {
@@ -243,7 +259,9 @@ describe("/billing/crypto", () => {
     const res = await request("google:1", "max", "year");
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body).toMatchObject({ ok: true, recipient: TREASURY, mint: USDC_MAINNET, amount: "50", label: "Glyf" });
+    // A new account's first year of Max: the launch price, $50 (list $100).
+    expect(body).toMatchObject({ ok: true, recipient: TREASURY, mint: USDC_MAINNET, amount: "50", list: "100",
+      intro: true, introLeft: 1, label: "Glyf" });
     expect(isSolanaAddress(body.reference)).toBe(true);
     expect(body.url).toContain(`reference=${body.reference}`);
     expect(body.url).toContain("amount=50");
@@ -342,5 +360,78 @@ describe("/billing/crypto", () => {
     expect(body).toMatchObject({ ok: true, plan: "plus" });
     expect(body.expiresAt).toBe(new Date(ends as string).toISOString());
     expect(await users.plan("google:9")).toBe("plus");
+  });
+});
+
+describe("USDC prices match the stores (19 Dec 2026)", () => {
+  it("lists Plus $5 / $50 and Max $10 / $100, launch $2 / $20 and $5 / $50", () => {
+    expect(CRYPTO_PRICES).toEqual({ plus: { month: 5, year: 50 }, max: { month: 10, year: 100 } });
+    expect(CRYPTO_LAUNCH_PRICES).toEqual({ plus: { month: 2, year: 20 }, max: { month: 5, year: 50 } });
+  });
+
+  it("a new account gets the launch price; after 6 paid months, the list price", () => {
+    expect(cryptoQuote("plus", "month", 0)).toEqual({ amount: 2, list: 5, intro: true, introLeft: 6 });
+    expect(cryptoQuote("plus", "month", 5)).toEqual({ amount: 2, list: 5, intro: true, introLeft: 1 });
+    expect(cryptoQuote("plus", "month", 6)).toEqual({ amount: 5, list: 5, intro: false, introLeft: 0 });
+    expect(cryptoQuote("plus", "month", 40)).toEqual({ amount: 5, list: 5, intro: false, introLeft: 0 });
+    expect(cryptoQuote("max", "month", 0)).toEqual({ amount: 5, list: 10, intro: true, introLeft: 6 });
+    expect(cryptoQuote("max", "month", 6)).toEqual({ amount: 10, list: 10, intro: false, introLeft: 0 });
+  });
+
+  it("a yearly plan's first year is $20 / $50, then $50 / $100", () => {
+    expect(cryptoQuote("plus", "year", 0)).toEqual({ amount: 20, list: 50, intro: true, introLeft: 1 });
+    expect(cryptoQuote("plus", "year", 1)).toEqual({ amount: 50, list: 50, intro: false, introLeft: 0 });
+    expect(cryptoQuote("max", "year", 0)).toEqual({ amount: 50, list: 100, intro: true, introLeft: 1 });
+    expect(cryptoQuote("max", "year", 1)).toEqual({ amount: 100, list: 100, intro: false, introLeft: 0 });
+  });
+
+  it("counts each plan and period on its own", () => {
+    const paid = noPayments();
+    paid.plus.month = 6;
+    const q = cryptoQuotes(paid);
+    expect(q.plus.month.amount).toBe(5);
+    expect(q.plus.year.amount).toBe(20);
+    expect(q.max.month.amount).toBe(5);
+    expect(q.max.year.amount).toBe(50);
+  });
+
+  it("charges the launch price for 6 Plus months, then $5, and says so up front", async () => {
+    const { app, auth, request, verify, chain } = setup();
+    for (let i = 0; i < 6; i++) {
+      const body = (await request("google:20", "plus", "month")).json();
+      expect(body).toMatchObject({ amount: "2", list: "5", intro: true, introLeft: 6 - i });
+      expect(body.url).toContain("amount=2&");
+      chain.pay([body.reference], 2_000_000n);
+      expect((await verify("google:20", body.reference)).statusCode).toBe(200);
+    }
+    const quotes = (await app.inject({ method: "GET", url: "/billing/crypto", headers: auth("google:20") })).json().quotes;
+    expect(quotes.plus.month).toEqual({ amount: 5, list: 5, intro: false, introLeft: 0 });
+    // Plus yearly and Max are still new to this account.
+    expect(quotes.plus.year).toMatchObject({ amount: 20, intro: true });
+    expect(quotes.max.month).toMatchObject({ amount: 5, intro: true });
+
+    const full = (await request("google:20", "plus", "month")).json();
+    expect(full).toMatchObject({ amount: "5", list: "5", intro: false, introLeft: 0 });
+    expect(full.url).toContain("amount=5&");
+    // $2 no longer buys a month.
+    chain.pay([full.reference], 2_000_000n);
+    expect((await verify("google:20", full.reference)).statusCode).toBe(402);
+  });
+
+  it("charges $50 for a first year of Max, then $100", async () => {
+    const { request, verify, chain, db } = setup();
+    const first = (await request("google:21", "max", "year")).json();
+    expect(first).toMatchObject({ amount: "50", list: "100", intro: true });
+    chain.pay([first.reference], 50_000_000n);
+    expect((await verify("google:21", first.reference)).statusCode).toBe(200);
+    const next = (await request("google:21", "max", "year")).json();
+    expect(next).toMatchObject({ amount: "100", list: "100", intro: false });
+    expect(db.payments.get(next.reference)).toMatchObject({ amount: "100000000" });
+  });
+
+  it("an unpaid request doesn't use up the launch price", async () => {
+    const { request } = setup();
+    await request("google:22", "plus", "year");
+    expect((await request("google:22", "plus", "year")).json()).toMatchObject({ amount: "20", intro: true });
   });
 });

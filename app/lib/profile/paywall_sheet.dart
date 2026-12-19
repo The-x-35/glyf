@@ -34,14 +34,16 @@ const _appleEulaURL = 'https://www.apple.com/legal/internet-services/itunes/dev/
 ///
 /// On the iPhone the plans are bought through the App Store
 /// (core/billing.dart) and the server checks Apple's signature before a
-/// plan changes. They are sold only once the store has answered with them;
-/// until then, and on Android until Google Play billing, they show
-/// read-only.
+/// plan changes. They are sold only in the App Store's own copy of Glyf
+/// (and to App Review: [Billing.sells]), and only once the store has
+/// answered with them; on TestFlight, where purchases are free, and on
+/// Android until Google Play billing, they show read-only. The Solana dApp
+/// Store build sells them in USDC at the same prices ([CryptoQuote]).
 ///
 /// True when a plan was bought: the account has it now.
 /// [plan] picks the card that starts selected ('max' from a Max lock).
 Future<bool> showPaywall(BuildContext context, {String? reason, String? plan}) async {
-  Telemetry.log('paywall_shown', {'reason': reason ?? 'profile', 'onSale': Billing.available});
+  Billing.ready().then((on) => Telemetry.log('paywall_shown', {'reason': reason ?? 'profile', 'onSale': on}));
   final bought = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: Colors.white,
@@ -86,6 +88,32 @@ ShownPrice shownPrice(String plan, {required bool yearly, StoreProduct? product,
           was: '\$${p.month}',
           line: '${introStretch(Plans.launchMonths, 'month')}, then \$${p.month}',
         );
+}
+
+/// A card's price in USDC (the dApp Store build): what this account pays
+/// now, the same way as the store's cards. The launch price with the list
+/// price struck through while it lasts ("\$2", struck "\$5", "for 6 months,
+/// then \$5"; "for 4 months" when two are used), else the list price.
+ShownPrice cryptoShownPrice(CryptoQuote quote, {required bool yearly, CryptoQuote? yearlyQuote}) {
+  if (quote.intro) {
+    final stretch = introStretch(quote.introLeft, yearly ? 'year' : 'month');
+    return (now: '\$${quote.amount}', was: '\$${quote.list}', line: '$stretch, then \$${quote.list}');
+  }
+  return (
+    now: '\$${quote.amount}',
+    was: null,
+    line: yearly || yearlyQuote == null ? '2 months free' : 'or \$${yearlyQuote.list} a year',
+  );
+}
+
+/// The USDC the pay button asks for: the server's quote for this account,
+/// else the US launch price (an older server sends no quotes; the payment
+/// request's own amount is what the wallet shows either way).
+String usdcAmount(Map<String, CryptoQuote> quotes, String plan, {required bool yearly}) {
+  final quote = quotes['$plan.${yearly ? 'year' : 'month'}'];
+  if (quote != null) return '${quote.amount}';
+  final p = PlanPrice.of(plan);
+  return '${yearly ? p.launchYear : p.launchMonth}';
 }
 
 /// What each plan's card lists. Plus is every feature; Max is Plus and its
@@ -170,8 +198,13 @@ class _PaywallSheetState extends State<_PaywallSheet> {
   late String _selected = widget.plan == 'max' ? 'max' : 'plus';
   bool _yearly = false;
   Map<String, StoreProduct> _store = const {};
-  /// The App Store has answered (there is nothing to ask on Android).
-  bool _asked = !Billing.available;
+  /// The App Store has answered, or this copy doesn't sell through it
+  /// (TestFlight, Android: [Billing.ready]).
+  bool _asked = false;
+
+  /// This copy sells through the App Store ([Billing.ready]): Restore and
+  /// the terms show.
+  bool _storeOpen = false;
   bool _busy = false;
   String? _note;
 
@@ -183,6 +216,9 @@ class _PaywallSheetState extends State<_PaywallSheet> {
   /// server takes them (wallet/crypto_pay.dart).
   bool _crypto = false;
 
+  /// What USDC costs this account, per "plan.period".
+  Map<String, CryptoQuote> _quotes = const {};
+
   /// A plan can be picked: the App Store sells it, or USDC does.
   bool get _selectable => _onSale || _crypto;
 
@@ -190,30 +226,44 @@ class _PaywallSheetState extends State<_PaywallSheet> {
   void initState() {
     super.initState();
     if (CryptoPay.allowed) {
-      CryptoPay.available().then((on) {
-        if (mounted && on) setState(() => _crypto = true);
-      });
-    }
-    if (!_asked) {
-      Billing.products().then((found) {
-        if (mounted) {
+      CryptoPay.quotes().then((quotes) {
+        if (mounted && quotes != null) {
           setState(() {
-            _store = found;
-            _asked = true;
+            _crypto = true;
+            _quotes = quotes;
           });
         }
-      }, onError: (Object _) {
-        if (mounted) setState(() => _asked = true);
       });
     }
+    Billing.ready().then((open) async {
+      if (!open) {
+        if (mounted) setState(() => _asked = true);
+        return;
+      }
+      if (mounted) setState(() => _storeOpen = true);
+      final found = await Billing.products();
+      if (mounted) {
+        setState(() {
+          _store = found;
+          _asked = true;
+        });
+      }
+    }).catchError((Object _) {
+      if (mounted) setState(() => _asked = true);
+    });
   }
 
-  /// The App Store's own price, in the person's currency; the US launch
-  /// price until the store has answered.
-  ShownPrice _price(String plan, {required bool yearly}) => shownPrice(plan,
-      yearly: yearly,
-      product: _store[Billing.productFor(plan, yearly: yearly)],
-      yearlyProduct: _store[Billing.productFor(plan, yearly: true)]);
+  /// The App Store's own price, in the person's currency; in USDC, what
+  /// this account pays now; else the US launch price.
+  ShownPrice _price(String plan, {required bool yearly}) {
+    final product = _store[Billing.productFor(plan, yearly: yearly)];
+    final quote = _quotes['$plan.${yearly ? 'year' : 'month'}'];
+    if (product == null && quote != null) {
+      return cryptoShownPrice(quote, yearly: yearly, yearlyQuote: _quotes['$plan.year']);
+    }
+    return shownPrice(plan,
+        yearly: yearly, product: product, yearlyProduct: _store[Billing.productFor(plan, yearly: true)]);
+  }
 
   Future<void> _buy() async {
     final id = Billing.productFor(_selected, yearly: _yearly);
@@ -235,13 +285,8 @@ class _PaywallSheetState extends State<_PaywallSheet> {
     });
   }
 
-  /// The price in whole USDC, the same dollars as the App Store's US price.
-  static String _usdc(String plan, {required bool yearly}) => switch ((plan, yearly)) {
-        ('plus', false) => '2',
-        ('plus', true) => '20',
-        ('max', false) => '5',
-        _ => '50',
-      };
+  /// The price in whole USDC this account pays now.
+  String _usdc(String plan, {required bool yearly}) => usdcAmount(_quotes, plan, yearly: yearly);
 
   Future<void> _payCrypto() async {
     final plan = _selected, yearly = _yearly;
@@ -398,7 +443,7 @@ class _PaywallSheetState extends State<_PaywallSheet> {
           // brings back a plan this Apple ID already paid for, and App Review
           // asks every subscription screen for one. Gift codes live in
           // Profile (Got a code?).
-          if (Billing.available)
+          if (_storeOpen)
             Semantics(
               identifier: 'paywall:restore',
               button: true,
@@ -508,7 +553,8 @@ class _PaywallSheetState extends State<_PaywallSheet> {
         );
     return Padding(
       padding: const EdgeInsets.only(top: 2),
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      // Wraps on a narrow phone or with large text rather than overflowing.
+      child: Wrap(alignment: WrapAlignment.center, children: [
         const Text('Cancel anytime', style: style),
         const Text('  ·  ', style: style),
         link('Terms', Platform.isIOS ? _appleEulaURL : termsURL),

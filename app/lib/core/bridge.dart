@@ -47,6 +47,12 @@ abstract final class GlyfBridge {
     _billingHandler = handler;
   }
 
+  /// Where this copy came from, as StoreKit says: "production" (the App
+  /// Store), "sandbox" (TestFlight, App Review), "xcode", "debug",
+  /// "preview" (debug with --glyf-store-preview) or "unknown". Null where
+  /// there is no App Store (Android).
+  static Future<String?> billingEnvironment() => _call<String>('billingEnvironment');
+
   /// The store's own names and prices: {id, price, name, period}.
   static Future<List<Map<String, dynamic>>> billingProducts(List<String> ids) async {
     final list = await _call<List<dynamic>>('billingProducts', {'ids': ids});

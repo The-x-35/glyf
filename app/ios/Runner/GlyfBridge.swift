@@ -49,6 +49,8 @@ final class GlyfBridge {
                     result(FlutterError(code: "store", message: error.localizedDescription, details: nil))
                 }
             }
+        case "billingEnvironment":
+            Task { @MainActor in result(await Billing.shared.environment()) }
         case "billingPurchase":
             let args = call.arguments as? [String: Any]
             let token = (args?["accountToken"] as? String).flatMap(UUID.init(uuidString:))

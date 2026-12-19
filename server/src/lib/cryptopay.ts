@@ -20,11 +20,63 @@ export const USDC_DECIMALS = 6;
 export type CryptoPlan = "plus" | "max";
 export type CryptoPeriod = "month" | "year";
 
-/** Whole dollars, the same as the App Store's US prices (§6.16). */
+/** List prices in whole dollars, the same as the App Store's US prices
+ *  (Arpit, 19 Dec 2026: Plus $5, Max $10, a year at ten months' price). */
 export const CRYPTO_PRICES: Record<CryptoPlan, Record<CryptoPeriod, number>> = {
+  plus: { month: 5, year: 50 },
+  max: { month: 10, year: 100 },
+};
+
+/** The launch price a new subscriber pays first, the same as the App
+ *  Store's introductory offers ("initially we will give off, 5$ to 2$ and
+ *  10$ to 5$"): $2 / $5 a month, a first year at $20 / $50. */
+export const CRYPTO_LAUNCH_PRICES: Record<CryptoPlan, Record<CryptoPeriod, number>> = {
   plus: { month: 2, year: 20 },
   max: { month: 5, year: 50 },
 };
+
+/** How many paid periods the launch price lasts: 6 months, or the first
+ *  year (Arpit, 19 Dec 2026: "6 months"). */
+export const LAUNCH_PERIODS: Record<CryptoPeriod, number> = { month: 6, year: 1 };
+
+/** What the next payment for a plan costs an account. */
+export interface CryptoQuote {
+  /** Whole dollars (USDC) to pay now. */
+  amount: number;
+  /** The list price, after the launch price. */
+  list: number;
+  intro: boolean;
+  /** Payments left at the launch price, this one included; 0 when none. */
+  introLeft: number;
+}
+
+/** The price of the next [plan] [period] for an account that has already
+ *  paid for [paidBefore] of them in USDC. Like Apple's "new subscribers"
+ *  rule, counted per account: the launch price until 6 monthly payments of
+ *  that plan (or one yearly) are behind it, then the list price. */
+export function cryptoQuote(plan: CryptoPlan, period: CryptoPeriod, paidBefore: number): CryptoQuote {
+  const list = CRYPTO_PRICES[plan][period];
+  const left = Math.max(0, LAUNCH_PERIODS[period] - Math.max(0, Math.floor(paidBefore)));
+  return left > 0
+    ? { amount: CRYPTO_LAUNCH_PRICES[plan][period], list, intro: true, introLeft: left }
+    : { amount: list, list, intro: false, introLeft: 0 };
+}
+
+/** Paid USDC purchases per plan and period. */
+export type PaidCounts = Record<CryptoPlan, Record<CryptoPeriod, number>>;
+
+export function noPayments(): PaidCounts {
+  return { plus: { month: 0, year: 0 }, max: { month: 0, year: 0 } };
+}
+
+/** Every plan's next price for an account. */
+export function cryptoQuotes(paid: PaidCounts): Record<CryptoPlan, Record<CryptoPeriod, CryptoQuote>> {
+  const q = (plan: CryptoPlan) => ({
+    month: cryptoQuote(plan, "month", paid[plan].month),
+    year: cryptoQuote(plan, "year", paid[plan].year),
+  });
+  return { plus: q("plus"), max: q("max") };
+}
 
 /** A plan's days, the same as the gift codes'. */
 export const PERIOD_DAYS: Record<CryptoPeriod, number> = { month: 30, year: 365 };
@@ -260,6 +312,22 @@ export class CryptoPayments {
       signature: typeof r.signature === "string" ? r.signature : null,
       expiresAt: r.expires_at ? new Date(r.expires_at as string) : null,
     };
+  }
+
+  /** How many of [userId]'s requests are paid, per plan and period. */
+  async paidCounts(userId: string): Promise<PaidCounts> {
+    await this.ensureSchema();
+    const sql = await this.sql();
+    const rows = await sql(
+      `select plan, period, count(*)::int as n from glyf_crypto_payments
+       where user_id = $1 and signature is not null group by plan, period`, [userId]);
+    const counts = noPayments();
+    for (const r of rows) {
+      const plan: CryptoPlan = r.plan === "max" ? "max" : "plus";
+      const period: CryptoPeriod = r.period === "year" ? "year" : "month";
+      counts[plan][period] += Number(r.n) || 0;
+    }
+    return counts;
   }
 
   /** Marks the request paid by [signature], with the plan's end fixed now.

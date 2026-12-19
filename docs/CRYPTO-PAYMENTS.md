@@ -2,7 +2,7 @@
 
 Arpit, 2026-10-14: "enable to receive crypto payments from phantom for pro plan".
 
-Plus ($2 a month, $20 a year) and Max ($5 a month, $50 a year) can be paid in USDC on Solana. The payment is a Solana Pay transfer to Glyf's treasury wallet, and the server checks it on Solana before the plan starts. Only the Solana dApp Store build offers it. The App Store and Google Play builds never show it.
+Plus ($5 a month, $50 a year) and Max ($10 a month, $100 a year) can be paid in USDC on Solana, at the same prices as the App Store, launch price included: an account's first 6 paid months of a monthly plan cost $2 (Plus) or $5 (Max), and its first year of a yearly plan $20 or $50 (Arpit, 19 Dec 2026: "Match the stores"). The payment is a Solana Pay transfer to Glyf's treasury wallet, and the server checks it on Solana before the plan starts. Only the Solana dApp Store build offers it. The App Store and Google Play builds never show it.
 
 ## 1. What the stores allow (checked 14 Oct 2026)
 
@@ -53,8 +53,9 @@ Plus ($2 a month, $20 a year) and Max ($5 a month, $50 a year) can be paid in US
 
 **Server** (`server/src/lib/cryptopay.ts`, `server/src/routes/cryptopay.ts`, registered in `src/index.ts`):
 
-- `GET /billing/crypto` (signed in): `{enabled:false}` unless `GLYF_TREASURY` is a valid Solana address, `SOLANA_RPC_URL` is set and the database is on. Otherwise `{enabled:true, token:"USDC", mint, prices}`.
-- `POST /billing/crypto/request {plan: plus|max, period: month|year}` (signed in): makes a fresh 32-byte `reference` and stores the request in `glyf_crypto_payments` (reference, user, plan, period, amount in base units, mint, treasury). It answers with the Solana Pay URL: `solana:<treasury>?amount=2&spl-token=<USDC>&reference=<ref>&label=Glyf&message=Glyf%20Plus%2C%201%20month`.
+- `GET /billing/crypto` (signed in): `{enabled:false}` unless `GLYF_TREASURY` is a valid Solana address, `SOLANA_RPC_URL` is set and the database is on. Otherwise `{enabled:true, token:"USDC", mint, prices, launch:{prices, periods}, quotes}`. `prices` are the list prices (`CRYPTO_PRICES`), `launch` the launch prices (`CRYPTO_LAUNCH_PRICES`) and how many paid periods they last (`LAUNCH_PERIODS`: 6 months, 1 year), and `quotes.<plan>.<period>` is what the next payment costs this account: `{amount, list, intro, introLeft}`.
+- **The launch price, per account** (`cryptoQuote`): like Apple's introductory offer for new subscribers, counted from the account's paid requests in `glyf_crypto_payments` (`signature is not null`) for that plan and period (`CryptoPayments.paidCounts`). A monthly plan gets the launch price while fewer than 6 of its months are paid, a yearly plan while none of its years is. Plus and Max, monthly and yearly, are counted apart. An unpaid request uses nothing up.
+- `POST /billing/crypto/request {plan: plus|max, period: month|year}` (signed in): makes a fresh 32-byte `reference` and stores the request in `glyf_crypto_payments` (reference, user, plan, period, amount in base units, mint, treasury). The amount is this account's quote at that moment (launch or list price), and verify checks the payment against it. It answers with `amount`, `list`, `intro` and `introLeft` and the Solana Pay URL, for a new account's Plus month: `solana:<treasury>?amount=2&spl-token=<USDC>&reference=<ref>&label=Glyf&message=Glyf%20Plus%2C%201%20month`.
 - `POST /billing/crypto/verify {reference}` (signed in, the owner only):
   - It calls `getSignaturesForAddress(reference)` and then `getTransaction(jsonParsed)` on `SOLANA_RPC_URL`.
   - It counts what the treasury gained in that mint, from `pre/postTokenBalances` by owner, so either an existing USDC account or a newly opened one works.
@@ -75,7 +76,7 @@ Plus ($2 a month, $20 a year) and Max ($5 a month, $50 a year) can be paid in US
   - The days start where the same plan already ends.
   - Max outranks Plus (`Users.refreshPlan`).
 - The table is created on first use (`create table if not exists`, the same as `glyf_codes`). There is no migration step.
-- **Tests**: `server/test/cryptopay.test.ts` (18) uses a pretend Solana and a pretend Postgres. It covers:
+- **Tests**: `server/test/cryptopay.test.ts` (25) uses a pretend Solana and a pretend Postgres. It covers:
   - the base58 round trip and the URL
   - balance arithmetic
   - pending, paid, short and failed transactions
@@ -86,19 +87,20 @@ Plus ($2 a month, $20 a year) and Max ($5 a month, $50 a year) can be paid in US
   - another account's reference
   - recovery after a failed save
   - off without a treasury or a node
+  - the prices: list and launch, a new account at the launch price, 6 paid Plus months then $5 (and $2 no longer buys one), a first year of Max at $50 then $100, plans and periods counted apart, unpaid requests not counted
 
 **App** (Flutter):
 
 - `app/lib/wallet/crypto_pay.dart`:
   - `CryptoPay.allowed` is true on Android in the `dappStore` flavor, or with `--dart-define=GLYF_CRYPTO_PAY=true` in any flavor but `play`. The Play and iPhone builds never show it.
-  - The paywall also asks `GET /billing/crypto`, so the server can switch it off.
+  - The paywall also asks `GET /billing/crypto` (`CryptoPay.quotes`), so the server can switch it off, and reads this account's `quotes` (`CryptoQuote`).
   - Paying:
     - With a Mobile Wallet Adapter wallet on the phone (Seed Vault, Phantom, Solflare), the app builds the USDC transfer itself: CreateIdempotent for the treasury's account, then TransferChecked with the reference as a read-only account, the way Solana Pay does it. The wallet signs it, and it is sent through the existing `/wallet/rpc` relay.
     - Without one, the app opens the `solana:` link in whatever wallet takes it.
   - It then polls verify every 3 s for up to 3 minutes.
   - Unfinished references are kept in shared settings (`cryptoPending`, at most 5). They are asked about again at launch and on resume for a week.
 - `app/lib/profile/paywall_sheet.dart`:
-  - When USDC is on and the App Store isn't selling, the plan cards become selectable and the button reads **Pay 2 USDC**, Pay 20, 5 or 50.
+  - When USDC is on and the App Store isn't selling, the plan cards become selectable. Each card reads like the store's (`cryptoShownPrice`): the launch price with the list price struck through and "for 6 months, then $5" ("for 4 months" once two are used, "first year, then $50" on a yearly plan), or just the list price once the launch price is used up. The button asks for the quote: **Pay 2 USDC** for a new account's Plus month, Pay 5 after six (`usdcAmount`; the US launch price if the server sent no quotes).
   - When both are on sale, it is a second button under Get Plus.
   - Statuses: "Waiting for Solana", and "Not on Solana yet. Your plan starts when it lands".
 - `app/lib/core/glyf_api.dart`: `cryptoConfig`, `cryptoRequest`, `cryptoVerify`.
@@ -108,6 +110,7 @@ Plus ($2 a month, $20 a year) and Max ($5 a month, $50 a year) can be paid in US
   - The transfer's bytes: the reference is read-only and unsigned, it is the last account of TransferChecked, and the amount is exactly 5 USDC.
   - The request parsing.
   - The store builds never show USDC.
+  - The quotes' parsing, the cards' text and the button for a new account, after six paid months, yearly, and with the server switched off.
 
 ## 3. What Arpit sets
 
@@ -143,14 +146,14 @@ The Google Play build (`--flavor play`) never shows it, even with `--dart-define
    MOCK_AI=true npm run dev
    ```
    `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` is Circle's devnet USDC. Get some at faucet.circle.com, and devnet SOL for fees at faucet.solana.com.
-2. Point a debug Android build at that server, built with `--flavor dappStore`. Switch Phantom or Solflare to devnet, open Upgrade, pick Plus monthly, and tap **Pay 2 USDC**.
+2. Point a debug Android build at that server, built with `--flavor dappStore`. Switch Phantom or Solflare to devnet, open Upgrade, pick Plus monthly, and tap **Pay 2 USDC** (a new account's launch price).
 3. Or without the app:
    - `POST /billing/crypto/request` with a session token, which gives the `url`.
    - Open that `solana:` URL as a QR code in a devnet wallet.
    - Call `POST /billing/crypto/verify` until it answers 200.
    - Check `glyf_crypto_payments` and the `sol:<signature>` row in `glyf_purchases`.
 
-**Mainnet, small**: with `GLYF_TREASURY` set on Railway, buy Plus monthly from the Seeker build. It costs 2 USDC plus a fraction of a cent in SOL, and the money goes to the treasury you own. Check that the plan shows on the phone and on the iPhone signed in to the same account.
+**Mainnet, small**: with `GLYF_TREASURY` set on Railway, buy Plus monthly from the Seeker build. It costs 2 USDC for a new account (5 after six paid months) plus a fraction of a cent in SOL, and the money goes to the treasury you own. Check that the plan shows on the phone and on the iPhone signed in to the same account.
 
 ## 5. Not done
 

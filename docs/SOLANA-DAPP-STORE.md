@@ -144,7 +144,7 @@ Put new files in `dapp-store/media/`; the paths in `config.yaml` already point t
 
 **State on 2026-10-17:** built (commit 3967e16); [CRYPTO-PAYMENTS.md](CRYPTO-PAYMENTS.md) is the reference. It shows only in the `dappStore` flavor, only on Android, and only while the server has `GLYF_TREASURY` set. The `play` flavor never shows it, even with `--dart-define=GLYF_CRYPTO_PAY=true`. The outline below gives the dApp Store's requirements it meets:
 
-1. **dApp Store build only:** the paywall offers "Pay with USDC" at the store prices: Plus $2 a month or $20 a year, Max $5 a month or $50 a year.
+1. **dApp Store build only:** the paywall offers "Pay with USDC" at the store prices: Plus $5 a month or $50 a year, Max $10 a month or $100 a year, with the same launch price first (an account's first 6 months at $2 / $5, a first year at $20 / $50; since 19 Dec 2026, CRYPTO-PAYMENTS.md).
 2. `POST /billing/solana/quote` (signed-in) returns:
    - the treasury's USDC address
    - the exact amount

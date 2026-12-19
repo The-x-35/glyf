@@ -832,7 +832,7 @@ Examples that were verified live on 2026-09-14/15: "Times Square Starbucks" retu
 - Translations: `/translate` counts each uncached translation under its own key (`translate:<key>`), 40 a minute, never a run. Until 2026-09-26 it spent a run on every pause while the bar was open, so one translated message could take a dozen runs.
 - A paid plan never gets less than free, whatever the `FREE_*` variables say.
 - Nothing is unlimited and every plan uses the same models. The Max card promised "Unlimited Glyf runs" and "The smartest models" and Plus "Priority speed"; none of that existed, and all three were removed on 2026-09-26.
-- Plans are not on sale yet (`plansOnSale = false` in the app). `POST /me/plan` works only with `PLAN_SELF_SERVE=true`, which is never set on Railway.
+- Plans are on sale only in the App Store's copy of the iPhone app (and to App Review in the sandbox; `Billing.sells` in the app, since 19 Dec 2026). USDC plans cost the same as the store's, launch price included (`cryptoQuote`, CRYPTO-PAYMENTS.md). `POST /me/plan` works only with `PLAN_SELF_SERVE=true`, which is never set on Railway.
 
 **What a plan costs** (measured 2026-09-26 on the default chains, OpenRouter prices per 1M tokens in / out)
 

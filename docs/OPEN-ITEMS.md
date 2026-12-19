@@ -170,7 +170,7 @@ Before the Android public beta on Google Play: every iPhone keyboard change sinc
 
 **Still missing (owed, Build):**
 - **Voice typing's full panel** (74adc98 on iOS: the frosted panel over the keys, ✕, the style pill As spoken / Clean / Formal / Casual / Excited, ✓, big words over the ribbon, listening until ✓). Android still has its strip with a level meter, ending at the recognizer's end of speech, and Polish/Undo chips after. Portable, but it changes how Android listens (continuous, restarted recognizer sessions) and needs a device to tune; left for a pass with the emulator.
-- Google Play billing: plans are not on sale anywhere yet (`Billing.onSale = false`); when they are, Android needs Play Billing (`Billing.available` is iOS-only today).
+- Google Play billing: plans are on sale only in the iPhone's App Store copy (19 Dec 2026, `Billing.sells`); Android says "Plans open soon" until Play Billing is built (`Billing.ready` is false off iOS).
 
 **Not applicable on Android (iOS-only system behaviour):**
 - The Mac/iPad copy that iOS announces as "Pasting from MacBook" (d0dafc6): Android has no Universal Clipboard banner.

@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
+import 'auth.dart';
 import 'bridge.dart';
 import 'glyf_api.dart';
 
@@ -63,21 +66,74 @@ abstract final class Billing {
   static const maxYearly = 'com.arpit.glyf.max.yearly';
   static const ids = [plusMonthly, plusYearly, maxMonthly, maxYearly];
 
-  /// Nothing is sold for now: TestFlight can only buy through Apple's
-  /// sandbox, which is free, so the plans stay greyed out until the App Store
-  /// release (Arpit, 2026-10-06: "i dont want ayone buying for free, have it
-  /// greyed out"). Gift codes still work.
-  static const onSale = false;
+  /// Plans are sold only in the App Store's own copy of Glyf. TestFlight
+  /// buys through Apple's sandbox, where every purchase is free, so there
+  /// they stay greyed out (Arpit, 2026-10-06: "i dont want ayone buying for
+  /// free, have it greyed out"; 19 Dec 2026: "on sale in the store build").
+  /// StoreKit's app transaction says which copy this is
+  /// ([GlyfBridge.billingEnvironment], Billing.swift):
+  /// - "production": the App Store. On sale.
+  /// - "sandbox": TestFlight, and App Review too, which must be able to buy
+  ///   the plans or it rejects the version. On sale only while the server's
+  ///   App Review switch is on (REVIEW_MODE with REVIEW_PASSWORD, the same
+  ///   switch as the review sign-in door).
+  /// - "preview": a debug build with `--glyf-store-preview`, for App
+  ///   Review's screenshots (nothing can be bought there).
+  /// - "xcode", "debug", "unknown", none (Android): never.
+  /// Gift codes work everywhere.
+  static bool sells(String? environment, {bool review = false}) =>
+      environment == 'production' ||
+      environment == 'preview' ||
+      (environment == 'sandbox' && review);
 
   /// The iPhone sells plans; Android waits for Google Play billing.
-  static bool get available => onSale && Platform.isIOS;
+  @visibleForTesting
+  static bool Function() isIOS = () => Platform.isIOS;
+
+  /// Whether App Review is on now (the server's `review`).
+  @visibleForTesting
+  static Future<bool> Function() reviewOpen = Auth.reviewSignInAvailable;
+
+  static String? _environment;
+  static bool _sells = false;
+
+  /// What the last [ready] found: plans on sale here.
+  static bool get available => _sells;
+
+  /// Whether plans are on sale in this copy. Asks StoreKit once a launch
+  /// (again after "unknown", which may have been a moment offline), and the
+  /// server each time in the sandbox, where App Review may have started.
+  static Future<bool> ready() async {
+    if (!isIOS()) return _sells = false;
+    var env = _environment;
+    if (env == null) {
+      env = await GlyfBridge.billingEnvironment()
+          .timeout(const Duration(seconds: 8), onTimeout: () => null);
+      if (env != null && env != 'unknown') _environment = env;
+    }
+    var review = false;
+    if (env == 'sandbox') {
+      try {
+        review = await reviewOpen().timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    return _sells = sells(env, review: review);
+  }
+
+  @visibleForTesting
+  static void reset() {
+    _environment = null;
+    _sells = false;
+    isIOS = () => Platform.isIOS;
+    reviewOpen = Auth.reviewSignInAvailable;
+  }
 
   static String productFor(String plan, {required bool yearly}) => plan == 'max'
       ? (yearly ? maxYearly : maxMonthly)
       : (yearly ? plusYearly : plusMonthly);
 
   static Future<Map<String, StoreProduct>> products() async {
-    if (!available) return const {};
+    if (!await ready()) return const {};
     final list = await GlyfBridge.billingProducts(ids);
     return {for (final p in list) p['id'] as String: StoreProduct.fromMap(p)};
   }
@@ -107,14 +163,14 @@ abstract final class Billing {
   /// At launch and on coming back: whatever the phone holds goes to the
   /// server, so a renewal the server hasn't heard of still counts.
   static Future<void> sync() async {
-    if (!available) return;
+    if (!await ready()) return;
     final held = await GlyfBridge.billingEntitlements();
     if (held.isNotEmpty) await _send(held);
   }
 
   /// Renewals and purchases finished outside the app go to the server too.
-  static void listen() {
-    if (available) GlyfBridge.onBillingUpdate((jws) => _send([jws]));
+  static Future<void> listen() async {
+    if (await ready()) GlyfBridge.onBillingUpdate((jws) => _send([jws]));
   }
 
   static Future<BillingOutcome> _send(List<String> transactions) async {

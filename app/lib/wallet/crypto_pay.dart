@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 import '../core/bridge.dart';
 import '../core/flavor.dart';
@@ -38,6 +38,44 @@ class CryptoRequest {
   }
 }
 
+/// What one plan and period costs this account in USDC (GET /billing/crypto
+/// `quotes`), the same prices as the stores (19 Dec 2026): Plus $5 a month
+/// or $50 a year, Max $10 or $100, and a launch price first: a monthly plan's
+/// first 6 paid months at $2 / $5, a yearly plan's first year at $20 / $50.
+/// The server counts the account's past USDC payments, so this is what the
+/// next payment really costs.
+class CryptoQuote {
+  const CryptoQuote({required this.amount, required this.list, this.introLeft = 0});
+
+  /// Whole USDC this payment costs.
+  final int amount;
+
+  /// The list price, once the launch price is used up.
+  final int list;
+
+  /// Payments left at the launch price, this one included (months on a
+  /// monthly plan, 1 on a yearly plan's first year), 0 when none.
+  final int introLeft;
+
+  bool get intro => introLeft > 0 && amount < list;
+
+  static CryptoQuote? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final amount = json['amount'], list = json['list'], left = json['introLeft'];
+    if (amount is! num || list is! num) return null;
+    return CryptoQuote(
+        amount: amount.toInt(), list: list.toInt(), introLeft: left is num && json['intro'] == true ? left.toInt() : 0);
+  }
+
+  /// The server's `quotes` as {"plus.month": …, "max.year": …}.
+  static Map<String, CryptoQuote> allFromJson(Object? json) => {
+        if (json is Map)
+          for (final plan in const ['plus', 'max'])
+            for (final period in const ['month', 'year'])
+              '$plan.$period': ?fromJson(json[plan] is Map ? (json[plan] as Map)[period] : null),
+      };
+}
+
 /// Plus and Max paid in USDC (docs/CRYPTO-PAYMENTS.md).
 ///
 /// Only the Solana dApp Store build offers it: Android, `--flavor dappStore`
@@ -54,15 +92,29 @@ class CryptoRequest {
 abstract final class CryptoPay {
   static const buildFlag = bool.fromEnvironment('GLYF_CRYPTO_PAY');
 
-  static bool get allowed => Platform.isAndroid && (Flavor.dappStore || (buildFlag && !Flavor.play));
+  static bool get allowed =>
+      allowedForTest ?? (Platform.isAndroid && (Flavor.dappStore || (buildFlag && !Flavor.play)));
+
+  @visibleForTesting
+  static bool? allowedForTest;
+
+  /// GET /billing/crypto.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function() config = GlyfApi.cryptoConfig;
 
   /// Whether to offer it: this build may, and the server takes it.
-  static Future<bool> available() async {
-    if (!allowed) return false;
+  static Future<bool> available() async => await quotes() != null;
+
+  /// What each plan costs this account in USDC now ([CryptoQuote]), or null
+  /// when USDC isn't offered here.
+  static Future<Map<String, CryptoQuote>?> quotes() async {
+    if (!allowed) return null;
     try {
-      return (await GlyfApi.cryptoConfig())['enabled'] == true;
+      final res = await config();
+      if (res['enabled'] != true) return null;
+      return CryptoQuote.allFromJson(res['quotes']);
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

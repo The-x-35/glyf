@@ -85,6 +85,43 @@ final class Billing {
         ]
     }
 
+    /// Where this copy of Glyf came from, as StoreKit names it: the plans
+    /// are sold only in the App Store's own copy ("production"). TestFlight
+    /// and App Review run in Apple's sandbox, where every purchase is free,
+    /// and a build from Xcode in StoreKit testing (Arpit, 2026-10-06: "i dont
+    /// want ayone buying for free"; 19 Dec 2026: "on sale in the store
+    /// build"). Anything StoreKit may add later reads as "unknown", which
+    /// never sells.
+    static func environmentName(_ environment: AppStore.Environment) -> String {
+        switch environment {
+        case .production: "production"
+        case .sandbox: "sandbox"
+        case .xcode: "xcode"
+        default: "unknown"
+        }
+    }
+
+    /// This copy's environment from its signed app transaction: "production",
+    /// "sandbox", "xcode", or "unknown" when StoreKit can't say (offline on
+    /// a first launch, a signature that doesn't check out). Development
+    /// builds answer "debug" without asking, since StoreKit may ask for an
+    /// Apple Account there; with `--glyf-store-preview` they answer
+    /// "preview", so App Review's screenshots show the plans on sale.
+    func environment() async -> String {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--glyf-store-preview") ? "preview" : "debug"
+        #else
+        do {
+            switch try await AppTransaction.shared {
+            case .verified(let transaction): return Self.environmentName(transaction.environment)
+            case .unverified: return "unknown"
+            }
+        } catch {
+            return "unknown"
+        }
+        #endif
+    }
+
     /// The store's names and prices, in the person's own currency.
     func products(ids: [String]) async throws -> [[String: Any]] {
         #if DEBUG

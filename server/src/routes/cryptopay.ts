@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
-  CRYPTO_PRICES, CryptoPayments, PERIOD_DAYS, USDC_MAINNET, findPayment, httpRpc, isSolanaAddress,
-  newReference, solanaPayUrl, usdcUnits, type Rpc,
+  CRYPTO_LAUNCH_PRICES, CRYPTO_PRICES, CryptoPayments, LAUNCH_PERIODS, PERIOD_DAYS, cryptoQuote, cryptoQuotes, USDC_MAINNET, findPayment, httpRpc, isSolanaAddress,
+  newReference, solanaPayUrl, usdcUnits, type CryptoQuote, type Rpc,
 } from "../lib/cryptopay.js";
 import { verifySession } from "../lib/identity.js";
 import { Users } from "../lib/users.js";
@@ -13,8 +13,15 @@ import { Users } from "../lib/users.js";
  * set. Only builds where the store allows it ever show it: the Solana dApp
  * Store build (GLYF_CRYPTO_PAY), never the App Store or Google Play ones.
  *
- * GET  /billing/crypto          whether it is on, and the prices
- * POST /billing/crypto/request  {plan, period} → a Solana Pay request
+ * GET  /billing/crypto          whether it is on, the prices, and what each
+ *                               plan costs this account now (`quotes`)
+ * POST /billing/crypto/request  {plan, period} → a Solana Pay request at
+ *                               that price
+ *
+ * Prices match the stores (19 Dec 2026): Plus $5 / $50, Max $10 / $100,
+ * with the launch price first: a monthly plan's first 6 paid months at
+ * $2 / $5, a yearly plan's first year at $20 / $50, counted per account
+ * from its paid USDC requests (cryptoQuote).
  * POST /billing/crypto/verify   {reference} → the plan, once paid
  *
  * A paid request becomes a purchase named "sol:<signature>", so it runs
@@ -70,7 +77,18 @@ export function cryptoPayRoutes(app: FastifyInstance, deps: CryptoPayDeps = {}):
     const id = await who(req);
     if (!id) return reply.code(401).send({ ok: false, error: "Sign in again" });
     if (!enabled()) return { ok: true, enabled: false };
-    return { ok: true, enabled: true, token: "USDC", mint: mint(), prices: CRYPTO_PRICES };
+    let paid;
+    try {
+      paid = await payments.paidCounts(id);
+    } catch (err) {
+      req.log.error({ err: err instanceof Error ? err.message : String(err) }, "crypto_config_failed");
+      return { ok: true, enabled: false };
+    }
+    return {
+      ok: true, enabled: true, token: "USDC", mint: mint(),
+      prices: CRYPTO_PRICES, launch: { prices: CRYPTO_LAUNCH_PRICES, periods: LAUNCH_PERIODS },
+      quotes: cryptoQuotes(paid),
+    };
   });
 
   app.post("/billing/crypto/request", async (req, reply) => {
@@ -80,24 +98,31 @@ export function cryptoPayRoutes(app: FastifyInstance, deps: CryptoPayDeps = {}):
     if (!parsed.success) return reply.code(400).send({ ok: false, error: "Bad request" });
     if (!enabled()) return reply.code(503).send({ ok: false, error: "Paying in USDC isn't on right now" });
     const { plan, period } = parsed.data;
-    const dollars = CRYPTO_PRICES[plan][period];
     const reference = newReference();
+    let quote: CryptoQuote;
     try {
+      // The launch price while this account has it, else the list price;
+      // fixed on the request, so the payment is checked against it.
+      quote = cryptoQuote(plan, period, (await payments.paidCounts(id))[plan][period]);
       await payments.create({
-        reference, userId: id, plan, period, amount: usdcUnits(dollars), mint: mint(), treasury: treasury(),
+        reference, userId: id, plan, period, amount: usdcUnits(quote.amount), mint: mint(), treasury: treasury(),
       });
     } catch (err) {
       req.log.error({ err: err instanceof Error ? err.message : String(err) }, "crypto_request_failed");
       return reply.code(503).send({ ok: false, error: "Couldn't start the payment. Try again in a moment" });
     }
+    const dollars = quote.amount;
     const name = plan === "max" ? "Max" : "Plus";
-    req.log.info({ plan, period }, "crypto_request");
+    req.log.info({ plan, period, intro: quote.intro }, "crypto_request");
     return {
       ok: true,
       reference,
       recipient: treasury(),
       mint: mint(),
       amount: String(dollars),
+      list: String(quote.list),
+      intro: quote.intro,
+      introLeft: quote.introLeft,
       decimals: 6,
       label: "Glyf",
       message: `Glyf ${name}, 1 ${period}`,
