@@ -3,7 +3,8 @@
 //   node setup.mjs structure       group, plans, names, levels, review notes,
 //                                  availability, Apple's server notifications
 //   node price-plan.mjs            decide every storefront's price
-//   node setup.mjs prices [--dry]  set them (storefronts not yet priced)
+//   node setup.mjs prices [--dry]  set them (storefronts priced otherwise)
+//   node setup.mjs intro [--dry]   introductory offers at the plan's intro prices
 //   SHOTS_DIR=… node setup.mjs shots   App Review's screenshots of the paywall
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -83,30 +84,78 @@ async function structure() {
   for (const p of PLANS) console.log(p.productId, subs[p.productId].attributes.state);
 }
 
+/** Runs jobs four at a time; returns what failed, as "what: why". */
+async function four(jobs) {
+  const failed = []; const queue = [...jobs];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (queue.length) {
+      const [what, job] = queue.shift();
+      try { await job(); } catch (e) { failed.push(`${what}: ${e.message.split('\n').slice(1).join(' ') || e.message}`); }
+    }
+  }));
+  return failed;
+}
+const failures = (failed) => failed.length ? `; ${failed.length} failed, rerun:\n   ` + failed.slice(0, 8).join('\n   ') : '';
+
+/** territory → the price point it sells at now (the latest price that started). */
+async function currentPoints(subId) {
+  const have = await pages(`/v1/subscriptions/${subId}/prices?include=territory,subscriptionPricePoint&limit=200`);
+  const today = new Date().toISOString().slice(0, 10), now = {};
+  for (const x of have.data) {
+    const t = x.relationships?.territory?.data?.id, start = x.attributes.startDate || '';
+    if (!t || start > today) continue;
+    if (!now[t] || start >= now[t].start) now[t] = { start, point: x.relationships.subscriptionPricePoint.data.id, price: x.id };
+  }
+  return now;
+}
+
+// Sets every storefront whose price differs from the plan, effective at once.
+// (Right for plans nobody has bought yet; a live plan's price change would
+// need a start date and Apple's notice to subscribers.)
 async function prices() {
   const plan = JSON.parse(fs.readFileSync(process.env.PRICE_PLAN || 'price-plan.json', 'utf8'));
   const subs = await theSubs(await theGroup(await theApp()));
   for (const p of PLANS) {
     const s = subs[p.productId];
     const rows = Object.entries(plan[keyOf(p.productId)]).map(([territory, r]) => ({ territory, ...r }));
-    const have = await pages(`/v1/subscriptions/${s.id}/prices?include=territory&limit=200`);
-    const priced = new Set(have.data.map((x) => x.relationships?.territory?.data?.id).filter(Boolean));
-    const todo = rows.filter((r) => !priced.has(r.territory));
+    const now = await currentPoints(s.id);
+    const todo = rows.filter((r) => now[r.territory]?.point !== r.point);
     if (dry) { console.log(p.productId, `${rows.length} storefronts, ${todo.length} to price`); continue; }
-    let done = 0; const failed = [];
-    const queue = [...todo];
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      while (queue.length) {
-        const r = queue.shift();
-        try {
-          await asc('POST', '/v1/subscriptionPrices', { data: { type: 'subscriptionPrices',
-            attributes: { startDate: null, preserveCurrentPrice: false },
-            relationships: { subscription: rel('subscriptions', s.id), subscriptionPricePoint: rel('subscriptionPricePoints', r.point) } } });
-          done++;
-        } catch (e) { failed.push(`${r.territory}: ${e.message.split('\n').slice(1).join(' ') || e.message}`); }
-      }
-    }));
-    console.log(p.productId, `priced ${done} (${priced.size} already were)${failed.length ? `; ${failed.length} failed, rerun:\n   ` + failed.slice(0, 8).join('\n   ') : ''}`);
+    const failed = await four(todo.map((r) => [r.territory, () => asc('POST', '/v1/subscriptionPrices', { data: { type: 'subscriptionPrices',
+      attributes: { startDate: null, preserveCurrentPrice: false },
+      relationships: { subscription: rel('subscriptions', s.id), subscriptionPricePoint: rel('subscriptionPricePoints', r.point) } } })]));
+    console.log(p.productId, `priced ${todo.length - failed.length} (${rows.length - todo.length} already were)${failures(failed)}`);
+  }
+}
+
+// Apple's introductory offer from plans.mjs "intro" in every storefront of the
+// plan's "intro" prices, starting today with no end; an offer that differs is
+// replaced.
+async function intro() {
+  const plan = JSON.parse(fs.readFileSync(process.env.PRICE_PLAN || 'price-plan.json', 'utf8'));
+  if (!plan.intro) throw new Error('no intro prices in the price plan: run price-plan.mjs');
+  const subs = await theSubs(await theGroup(await theApp()));
+  const startDate = new Date().toISOString().slice(0, 10);
+  for (const p of PLANS) {
+    if (!p.intro) continue;
+    const s = subs[p.productId], o = p.intro;
+    const rows = Object.entries(plan.intro[keyOf(p.productId)]).map(([territory, r]) => ({ territory, ...r }));
+    const have = await pages(`/v1/subscriptions/${s.id}/introductoryOffers?include=territory,subscriptionPricePoint&limit=200`);
+    const by = {};
+    for (const x of have.data) (by[x.relationships?.territory?.data?.id] ??= []).push(x);
+    const same = (x, r) => x.attributes.offerMode === o.mode && x.attributes.duration === o.duration
+      && x.attributes.numberOfPeriods === o.periods && !x.attributes.endDate
+      && x.relationships?.subscriptionPricePoint?.data?.id === r.point;
+    const todo = rows.filter((r) => !(by[r.territory]?.length === 1 && same(by[r.territory][0], r)));
+    if (dry) { console.log(p.productId, `intro ${o.mode} ${o.periods}x ${o.duration}: ${rows.length} storefronts, ${todo.length} to set`); continue; }
+    const failed = await four(todo.map((r) => [r.territory, async () => {
+      for (const x of by[r.territory] || []) await asc('DELETE', `/v1/subscriptionIntroductoryOffers/${x.id}`);
+      await asc('POST', '/v1/subscriptionIntroductoryOffers', { data: { type: 'subscriptionIntroductoryOffers',
+        attributes: { startDate, endDate: null, duration: o.duration, offerMode: o.mode, numberOfPeriods: o.periods },
+        relationships: { subscription: rel('subscriptions', s.id), territory: rel('territories', r.territory),
+          subscriptionPricePoint: rel('subscriptionPricePoints', r.point) } } });
+    }]));
+    console.log(p.productId, `intro set in ${todo.length - failed.length} (${rows.length - todo.length} already were)${failures(failed)}`);
   }
 }
 
@@ -137,6 +186,6 @@ async function shots() {
   }
 }
 
-const steps = { structure, prices, shots };
+const steps = { structure, prices, intro, shots };
 if (!steps[step]) { console.log('steps:', Object.keys(steps).join(', ')); process.exit(1); }
 await steps[step]();
