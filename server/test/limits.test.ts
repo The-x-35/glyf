@@ -50,6 +50,17 @@ describe("hard limits", () => {
     expect(translateCapsFor("max", 100).runsPerDay).toBe(1000);
   });
 
+  it("gives Max more AI every day than Plus, of every kind (19 Dec 2026: the $10 plan's promise)", () => {
+    expect(PAID_PER_DAY.runs).toEqual({ plus: 150, max: 400 });
+    for (const kind of ["runs", "suggestions", "translations"] as const) {
+      expect(PAID_PER_DAY[kind].max, kind).toBeGreaterThan(PAID_PER_DAY[kind].plus);
+    }
+    expect(capsFor("max", 10).runsPerDay).toBeGreaterThan(capsFor("plus", 10).runsPerDay);
+    expect(capsFor("max", 10).burstPerMinute).toBeGreaterThan(capsFor("plus", 10).burstPerMinute);
+    expect(suggestCapsFor("max", 0).runsPerDay).toBeGreaterThan(suggestCapsFor("plus", 0).runsPerDay);
+    expect(translateCapsFor("max", 0).runsPerDay).toBeGreaterThan(translateCapsFor("plus", 0).runsPerDay);
+  });
+
   it("never gives a paid plan less than free", () => {
     expect(capsFor("plus", 500).runsPerDay).toBe(500);
     expect(suggestCapsFor("max", 900).runsPerDay).toBe(900);

@@ -30,10 +30,16 @@ final class Billing {
 
     #if DEBUG
     private static let preview: [[String: Any]] = [
-        ["id": "com.arpit.glyf.plus.monthly", "price": "$2", "name": "Glyf Plus", "period": "month"],
-        ["id": "com.arpit.glyf.plus.yearly", "price": "$20", "name": "Glyf Plus", "period": "year"],
-        ["id": "com.arpit.glyf.max.monthly", "price": "$5", "name": "Glyf Max", "period": "month"],
-        ["id": "com.arpit.glyf.max.yearly", "price": "$50", "name": "Glyf Max", "period": "year"],
+        // List prices and the launch offer (19 Dec 2026): 6 months at $2/$5,
+        // a first year at $20/$50.
+        ["id": "com.arpit.glyf.plus.monthly", "price": "$5", "name": "Glyf Plus", "period": "month",
+         "introPrice": "$2", "introPeriods": 6, "introUnit": "month"],
+        ["id": "com.arpit.glyf.plus.yearly", "price": "$50", "name": "Glyf Plus", "period": "year",
+         "introPrice": "$20", "introPeriods": 1, "introUnit": "year"],
+        ["id": "com.arpit.glyf.max.monthly", "price": "$10", "name": "Glyf Max", "period": "month",
+         "introPrice": "$5", "introPeriods": 6, "introUnit": "month"],
+        ["id": "com.arpit.glyf.max.yearly", "price": "$100", "name": "Glyf Max", "period": "year",
+         "introPrice": "$50", "introPeriods": 1, "introUnit": "year"],
     ]
     #endif
 
@@ -41,10 +47,42 @@ final class Billing {
     /// whole amounts, so a price with no cents is shown without them ("$2",
     /// "2 €", not "$2.00"); any other keeps the store's own text.
     static func shownPrice(_ product: Product) -> String {
-        var price = product.price, whole = Decimal()
+        shownPrice(product.price, display: product.displayPrice, style: product.priceFormatStyle)
+    }
+
+    /// The same rule for any amount in the product's currency (the launch
+    /// offer's price too).
+    static func shownPrice(_ amount: Decimal, display: String, style: Decimal.FormatStyle.Currency) -> String {
+        var price = amount, whole = Decimal()
         NSDecimalRound(&whole, &price, 0, .plain)
-        guard whole == product.price else { return product.displayPrice }
-        return product.price.formatted(product.priceFormatStyle.precision(.fractionLength(0)))
+        guard whole == amount else { return display }
+        return amount.formatted(style.precision(.fractionLength(0)))
+    }
+
+    static func unitName(_ unit: Product.SubscriptionPeriod.Unit) -> String {
+        switch unit {
+        case .year: "year"
+        case .month: "month"
+        case .week: "week"
+        default: "day"
+        }
+    }
+
+    /// The launch price this Apple ID would get (Arpit, 19 Dec 2026: Plus
+    /// $2 and Max $5 a month for 6 months, a first year at $20 / $50), as
+    /// the store set it: its price, how many periods and of what. Nothing
+    /// when the store has no offer or this person had it already.
+    static func introFields(_ product: Product, eligible: Bool) -> [String: Any] {
+        guard eligible, let offer = product.subscription?.introductoryOffer,
+              offer.paymentMode == .payAsYouGo || offer.paymentMode == .payUpFront else { return [:] }
+        // Pay up front is one payment for the whole stretch: count it as one.
+        let upFront = offer.paymentMode == .payUpFront
+        return [
+            "introPrice": shownPrice(offer.price, display: offer.displayPrice, style: product.priceFormatStyle),
+            "introPeriods": upFront ? 1 : offer.periodCount,
+            "introUnit": unitName(offer.period.unit),
+            "introUnitValue": offer.period.value,
+        ]
     }
 
     /// The store's names and prices, in the person's own currency.
@@ -59,20 +97,19 @@ final class Billing {
         #endif
         let found = try await Product.products(for: ids)
         for product in found { products[product.id] = product }
-        return found.map { product in
+        var items: [[String: Any]] = []
+        for product in found {
             var item: [String: Any] = [
                 "id": product.id, "price": Self.shownPrice(product), "name": product.displayName,
             ]
             if let period = product.subscription?.subscriptionPeriod {
-                item["period"] = switch period.unit {
-                case .year: "year"
-                case .month: "month"
-                case .week: "week"
-                default: "day"
-                }
+                item["period"] = Self.unitName(period.unit)
             }
-            return item
+            let eligible = await product.subscription?.isEligibleForIntroOffer ?? false
+            item.merge(Self.introFields(product, eligible: eligible)) { _, new in new }
+            items.append(item)
         }
+        return items
     }
 
     /// Apple's purchase sheet. A purchase comes back as its signed

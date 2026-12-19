@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "../src/env.js";
 import { buildApp } from "../src/index.js";
 import {
-  allowBurstOnly, byokKeyFrom, ByokError, isOpenRouterKey, scrubByok, withByok,
+  allowBurstOnly, byokActive, byokKeyFrom, ByokError, dropByokUnlessMax, isOpenRouterKey, scrubByok, withByok,
 } from "../src/lib/byok.js";
-import { MemoryLimiter, capsFor } from "../src/lib/limits.js";
+import { MemoryLimiter, capsFor, PAID_PER_DAY, type Plan } from "../src/lib/limits.js";
+import { Users } from "../src/lib/users.js";
 import { withNearAI } from "../src/lib/privateai.js";
 import { completeStreaming, endpointFor, resetCooldowns } from "../src/providers/openrouter.js";
 import { testToken } from "./helpers.js";
@@ -36,6 +37,15 @@ describe("the key itself", () => {
     expect(byokKeyFrom([KEY, "other"])).toBe(KEY);
     expect(byokKeyFrom(undefined)).toBeNull();
     expect(byokKeyFrom("  ")).toBeNull();
+  });
+
+  it("stays for Max and is dropped for every other plan (19 Dec 2026)", () => {
+    expect(withByok(KEY, () => [dropByokUnlessMax("max"), byokActive()])).toEqual([false, true]);
+    for (const plan of ["plus", "free", ""]) {
+      expect(withByok(KEY, () => [dropByokUnlessMax(plan), byokActive()]), plan).toEqual([true, false]);
+    }
+    // Nothing to drop outside a request with a key.
+    expect(dropByokUnlessMax("free")).toBe(false);
   });
 
   it("is scrubbed from any text", () => {
@@ -138,6 +148,14 @@ describe("the plan's allowance on a phone's own key", () => {
   });
 });
 
+/** A Users whose database says `plan` for everyone signed in. */
+function usersOn(plan: Plan): Users {
+  const u = new Users();
+  Object.defineProperty(u, "enabled", { get: () => true });
+  u.plan = async () => plan;
+  return u;
+}
+
 describe("POST /act with X-Glyf-OpenRouter-Key", () => {
   const saved = { runs: env.freeRunsPerDay, mockAI: env.mockAI, or: env.openrouterKey, gemini: env.geminiKey,
     fast: env.fastModels, smart: env.smartModels, suggest: env.suggestModels, answer: env.answerModels };
@@ -154,33 +172,61 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
   const as = (user: string, extra: Record<string, string> = {}) =>
     ({ authorization: `Bearer ${testToken(user)}`, ...extra });
 
-  it("spends no run, while the plan's runs still count without it", async () => {
-    env.freeRunsPerDay = 1;
+  it("on Max spends no run, while the plan's runs still count without it", async () => {
     env.mockAI = true;
-    const app = buildApp();
+    const app = buildApp(undefined, { users: usersOn("max") });
     const send = (headers: Record<string, string>) => app.inject({ method: "POST", url: "/act", headers,
       payload: { text: TIDY, deviceId: "byok-dev-00000001" } });
+    const full = PAID_PER_DAY.runs.max;
     for (let i = 0; i < 3; i++) {
       const res = await send(as("google:byok-runs", { "x-glyf-openrouter-key": KEY }));
       expect(res.statusCode).toBe(200);
-      expect(res.json().remaining).toBe(1);
+      expect(res.json().remaining).toBe(full);
     }
-    expect((await send(as("google:byok-runs"))).json().remaining).toBe(0);
-    expect((await send(as("google:byok-runs"))).statusCode).toBe(429);
-    // The plan is used up; the person's own AI still answers.
-    expect((await send(as("google:byok-runs", { "x-glyf-openrouter-key": KEY }))).statusCode).toBe(200);
+    expect((await send(as("google:byok-runs"))).json().remaining).toBe(full - 1);
+  });
+
+  it("is Max's alone (19 Dec 2026): on free or Plus the key is dropped and Glyf's AI spends a run", async () => {
+    env.mockAI = true;
+    for (const [plan, left] of [["plus", PAID_PER_DAY.runs.plus - 1], ["free", 0]] as const) {
+      env.freeRunsPerDay = 1;
+      const app = buildApp(undefined, { users: usersOn(plan) });
+      const send = () => app.inject({ method: "POST", url: "/act",
+        headers: as(`google:byok-${plan}`, { "x-glyf-openrouter-key": KEY }),
+        payload: { text: TIDY, deviceId: "byok-dev-00000005" } });
+      const first = await send();
+      expect(first.statusCode, plan).toBe(200);
+      expect(first.json().remaining, plan).toBe(left);
+      if (plan === "free") expect((await send()).statusCode).toBe(429);
+    }
+  });
+
+  it("asks the database only when a key came, and drops it without one answering", async () => {
+    env.mockAI = true;
+    let asked = 0;
+    const users = usersOn("max");
+    users.plan = async () => { asked++; throw new Error("db down"); };
+    const app = buildApp(undefined, { users });
+    const res = await app.inject({ method: "POST", url: "/act",
+      headers: as("google:byok-down", { "x-glyf-openrouter-key": KEY }),
+      payload: { text: TIDY, deviceId: "byok-dev-00000006" } });
+    // A database that isn't answering is free (Guard), so Glyf's AI and a run.
+    expect(res.statusCode).toBe(200);
+    expect(asked).toBeGreaterThan(0);
   });
 
   it("keeps the minute's burst limit", async () => {
     env.mockAI = true;
-    const app = buildApp();
+    const app = buildApp(undefined, { users: usersOn("max") });
     const send = () => app.inject({ method: "POST", url: "/act",
       headers: as("google:byok-burst", { "x-glyf-openrouter-key": KEY }),
       payload: { text: TIDY, deviceId: "byok-dev-00000002" } });
     const codes: number[] = [];
-    for (let i = 0; i < 9; i++) codes.push((await send()).statusCode);
-    expect(codes.slice(0, 8).every(c => c === 200)).toBe(true);
-    expect(codes[8]).toBe(429);
+    // Max's burst is 15 a minute.
+    const burst = capsFor("max", 10).burstPerMinute;
+    for (let i = 0; i <= burst; i++) codes.push((await send()).statusCode);
+    expect(codes.slice(0, burst).every(c => c === 200)).toBe(true);
+    expect(codes[burst]).toBe(429);
   });
 
   it("still needs a session, and refuses a header that isn't any provider's key", async () => {
@@ -224,7 +270,7 @@ describe("POST /act with X-Glyf-OpenRouter-Key", () => {
       return (stdoutWrite as (...a: unknown[]) => boolean)(chunk, ...rest);
     }) as typeof process.stdout.write;
     try {
-      const app = buildApp();
+      const app = buildApp(undefined, { users: usersOn("max") });
       const send = (stream: boolean) => app.inject({ method: "POST", url: "/act",
         headers: as("google:byok-refused", { "x-glyf-openrouter-key": KEY }),
         payload: { text: TIDY, deviceId: "byok-dev-00000004", stream } });

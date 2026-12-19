@@ -2,18 +2,31 @@ import 'package:flutter/cupertino.dart'
     show CupertinoAlertDialog, CupertinoDialogAction, showCupertinoDialog;
 import 'package:flutter/material.dart';
 
+import '../core/glyf_api.dart';
+import '../core/plans.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
 import 'openrouter_connect.dart';
+import 'paywall_sheet.dart';
 
 /// Profile › AI provider: Glyf's own AI, or the person's OpenRouter account
-/// (connected with OpenRouter's sign-in or a pasted key). A provider
-/// connection: the plan and its features stay what they are.
+/// (connected with OpenRouter's sign-in or a pasted key). Your own AI is
+/// Max's (Arpit, 19 Dec 2026): below Max the option shows locked with
+/// Upgrade to Max, and nothing sends the key (the keyboards and the server
+/// check the server's plan too).
 class AiProviderScreen extends StatefulWidget {
-  const AiProviderScreen({super.key, this.store});
+  const AiProviderScreen({super.key, this.store, this.planLoader, this.openPaywall});
 
   /// For tests; the platform's secure store and bridge folder otherwise.
   final ByokStore? store;
+
+  /// The plan the server enforces (GET /meter); for tests.
+  final Future<String> Function()? planLoader;
+
+  /// The paywall, opened on Max; for tests.
+  final Future<bool> Function(BuildContext context)? openPaywall;
+
+  static Future<String> serverPlan() async => (await GlyfApi.meterStatus())?.plan ?? GlyfApi.plan;
 
   /// The models Glyf's server asks (server/src/env.ts chains), with the job
   /// each one does first.
@@ -54,6 +67,9 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
     return p == null ? null : aiProviderName(p);
   }
   bool _loaded = false;
+  String _plan = 'free';
+
+  bool get _max => Plans.allows(_plan, 'byok');
 
   @override
   void initState() {
@@ -78,11 +94,20 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
 
   Future<void> _load() async {
     final key = await _store.load();
+    final plan = await (widget.planLoader ?? AiProviderScreen.serverPlan)().catchError((Object _) => 'free');
     if (!mounted) return;
     setState(() {
       _key = key;
+      _plan = plan;
       _loaded = true;
     });
+  }
+
+  Future<void> _upgrade() async {
+    Telemetry.log('byok_locked_upgrade');
+    final open = widget.openPaywall ?? (ctx) => showPaywall(ctx, reason: 'byok', plan: 'max');
+    await open(context);
+    await _load();
   }
 
   Future<void> _connect() async {
@@ -185,6 +210,7 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loaded && !_max) return _locked();
     final own = _key != null;
     final busy = OpenRouterConnect.busy.value;
     final error = OpenRouterConnect.error.value;
@@ -277,7 +303,53 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
     );
   }
 
-  Widget _option({required String id, required String title, String? detail, required bool selected, VoidCallback? onTap}) {
+  /// Below Max: Glyf AI, and your own AI locked with Upgrade to Max. A key
+  /// kept from before stays disconnectable; nothing sends it.
+  Widget _locked() {
+    return Scaffold(
+      backgroundColor: Glass.bg,
+      appBar: AppBar(
+        backgroundColor: Glass.bg,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('AI provider', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 40),
+        children: [
+          _option(id: 'ai-provider:glyf', title: 'Glyf AI', selected: true),
+          const SizedBox(height: 10),
+          _option(
+            id: 'ai-provider:openrouter',
+            title: 'Your own AI key',
+            selected: false,
+            locked: true,
+            onTap: _upgrade,
+          ),
+          const SizedBox(height: 16),
+          Semantics(
+            identifier: 'ai-provider:upgrade',
+            button: true,
+            child: PillButton(label: 'Upgrade to Max', onPressed: _upgrade),
+          ),
+          if (_key != null)
+            Center(
+              child: Semantics(
+                identifier: 'ai-provider:disconnect',
+                button: true,
+                child: TextButton(
+                  onPressed: _disconnect,
+                  child: const Text('Disconnect',
+                      style: TextStyle(color: Glass.danger, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _option({required String id, required String title, String? detail, required bool selected,
+      bool locked = false, VoidCallback? onTap}) {
     return Semantics(
       identifier: id,
       button: onTap != null,
@@ -296,8 +368,13 @@ class _AiProviderScreenState extends State<AiProviderScreen> {
               ],
             ]),
           ),
-          Icon(selected ? Icons.check_circle : Icons.circle_outlined,
-              color: selected ? Glass.ink : const Color(0xFFC7CAD1), size: 22),
+          if (locked) ...[
+            const MaxChip(),
+            const SizedBox(width: 8),
+            const Icon(Icons.lock_outline, color: Glass.inkSoft, size: 20),
+          ] else
+            Icon(selected ? Icons.check_circle : Icons.circle_outlined,
+                color: selected ? Glass.ink : const Color(0xFFC7CAD1), size: 22),
         ]),
       ),
     );

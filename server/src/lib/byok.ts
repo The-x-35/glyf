@@ -11,6 +11,12 @@ import type { Allowance, Caps, Limiter } from "./limits.js";
  * and every plan gate stay exactly as they are: this is a provider choice,
  * not a plan.
  *
+ * Max only (Arpit, 19 Dec 2026: "10$ one will get ... connect your own
+ * ai"): on any other plan the server drops the key before the handler runs
+ * (dropByokUnlessMax, called from index.ts with the database's plan), so the
+ * request is answered by Glyf's AI and counted like any other. The keyboards
+ * don't send it below Max either; this is what holds when one does.
+ *
  * The key rides the request in AsyncLocalStorage (like X-Glyf-AI in
  * lib/privateai.ts) and nowhere else: it is taken off the request's headers
  * as soon as it is read, never logged, stored or sent back, and scrubbed
@@ -27,7 +33,8 @@ export const BYOK_MESSAGES: Record<ByokCode, string> = {
 };
 
 interface ByokContext {
-  key: string;
+  /** Null once the plan turned the key away (dropByokUnlessMax). */
+  key: string | null;
   /** OpenRouter turned the person's key away during this request. */
   refusal?: ByokCode;
 }
@@ -93,6 +100,16 @@ export function byokKey(): string | null {
 
 export function byokActive(): boolean {
   return byokKey() !== null;
+}
+
+/** Only Max brings its own AI: on any other plan this request forgets the
+ *  key, so it runs on Glyf's AI and spends the plan's runs as usual. Returns
+ *  whether a key was dropped. */
+export function dropByokUnlessMax(plan: string): boolean {
+  const ctx = als.getStore();
+  if (!ctx?.key || plan === "max") return false;
+  ctx.key = null;
+  return true;
 }
 
 /** Runs `fn` as a request that brought its own key (tests, scripts). */

@@ -42,6 +42,17 @@ class EntitlementsTest {
         assertEquals(features.getJSONArray("free").strings(), Entitlements.FREE_FEATURES)
         assertEquals(features.getJSONArray("paid").strings(), Entitlements.PAID_FEATURES)
         assertEquals(plans.getInt("freeRunsPerWeek"), Entitlements.FREE_RUNS_PER_WEEK)
+        assertEquals(plans.getJSONArray("max").strings(), Entitlements.MAX_ONLY)
+    }
+
+    /** Max's own list (19 Dec 2026): your own AI, Talk to us, early access. */
+    @Test fun maxListIsMaxsAlone() {
+        for (id in Entitlements.MAX_ONLY) {
+            assertTrue(id, Entitlements.allows("max", id))
+            assertFalse(id, Entitlements.allows("plus", id))
+            assertFalse(id, Entitlements.allows("free", id))
+            assertFalse(id, Entitlements.allows(null, id))
+        }
     }
 
     @Test fun paidPlansOpenEverythingFreeOnlyItsList() {

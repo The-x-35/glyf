@@ -125,7 +125,7 @@ void main() {
     }, _Network());
   });
 
-  test('every app call carries X-Glyf-OpenRouter-Key while connected, and none after', () async {
+  test('every app call on Max carries X-Glyf-OpenRouter-Key while connected; none after, none below Max', () async {
     await HttpOverrides.runWithHttpOverrides(() async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
@@ -143,11 +143,19 @@ void main() {
       messenger.setMockMethodCallHandler(bridge, (call) async =>
           call.method == 'readSharedSettings' ? jsonEncode({'backendURL': 'http://127.0.0.1:${server.port}'}) : null);
       addTearDown(() => messenger.setMockMethodCallHandler(bridge, null));
+      addTearDown(() => GlyfApi.plan = 'free');
+      GlyfApi.plan = 'max';
       GlyfApi.openRouterKey = _key;
       await GlyfApi.evmGet('/health');
+      // Your own AI is Max's (19 Dec 2026): Plus and free send nothing.
+      GlyfApi.plan = 'plus';
+      await GlyfApi.evmGet('/health');
+      GlyfApi.plan = 'free';
+      await GlyfApi.evmGet('/health');
+      GlyfApi.plan = 'max';
       GlyfApi.openRouterKey = null;
       await GlyfApi.evmGet('/health');
-      expect(seen, [_key, null]);
+      expect(seen, [_key, null, null, null]);
     }, _Network());
   });
 
@@ -161,7 +169,7 @@ void main() {
 
   testWidgets('Glyf AI at first; a pasted key switches to that account; Disconnect goes back',
       (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store)));
+    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store, planLoader: () async => 'max')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('Glyf AI'), findsOneWidget);
@@ -205,7 +213,7 @@ void main() {
   });
 
   testWidgets('a pasted Anthropic key is saved, named and answered by Claude Haiku', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store)));
+    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store, planLoader: () async => 'max')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Paste a key'));
@@ -234,5 +242,61 @@ void main() {
     final json = jsonDecode(File('${dir.path}/byok.json').readAsStringSync()) as Map;
     expect(json, {'provider': 'anthropic', 'key': key});
     expect(await s.load(), key);
+  });
+
+  test('only Max sends its own key', () {
+    expect(GlyfApi.ownAIKeyFor('max', _key), _key);
+    for (final plan in ['plus', 'free', null, 'Max']) {
+      expect(GlyfApi.ownAIKeyFor(plan, _key), isNull, reason: plan);
+    }
+    expect(GlyfApi.ownAIKeyFor('max', null), isNull);
+  });
+
+  testWidgets('below Max your own AI is locked: Upgrade to Max opens the paywall, no Connect or Paste',
+      (tester) async {
+    for (final plan in ['free', 'plus']) {
+      var opened = 0;
+      await tester.pumpWidget(MaterialApp(
+        key: ValueKey(plan),
+        home: AiProviderScreen(
+          store: store,
+          planLoader: () async => plan,
+          openPaywall: (_) async {
+            opened++;
+            return false;
+          },
+        ),
+      ));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(find.text('Glyf AI'), findsOneWidget, reason: plan);
+      expect(find.text('Your own AI key'), findsOneWidget);
+      expect(find.text('Max'), findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.text('Connect with OpenRouter'), findsNothing);
+      expect(find.text('Paste a key'), findsNothing);
+      await tester.tap(find.text('Upgrade to Max'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Your own AI key'));
+      await tester.pumpAndSettle();
+      expect(opened, 2, reason: plan);
+    }
+  });
+
+  testWidgets('a key kept from Max can still be disconnected after the plan drops', (tester) async {
+    await tester.runAsync(() => store.save(_key));
+    await tester.pumpWidget(MaterialApp(home: AiProviderScreen(store: store, planLoader: () async => 'plus')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade to Max'), findsOneWidget);
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect').last);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pumpAndSettle();
+    }
+    expect(secrets, isEmpty);
+    expect(find.text('Disconnect'), findsNothing);
   });
 }

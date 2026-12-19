@@ -34,8 +34,19 @@ object BackendClient {
     fun session(conn: HttpURLConnection) {
         bearer?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
         privateAI?.let { conn.setRequestProperty("X-Glyf-AI", it) }
-        currentByokKey()?.let { conn.setRequestProperty(BYOK_HEADER, it) }
+        byokFor(plan(), currentByokKey())?.let { conn.setRequestProperty(BYOK_HEADER, it) }
     }
+
+    /** The plan the server gave this keyboard (ServerPlan, set by the IME);
+     *  free until it says. */
+    @Volatile
+    @JvmStatic
+    var plan: () -> String? = { null }
+
+    /** The key to send on [plan]: only Max brings its own AI (19 Dec 2026);
+     *  the server drops it for any other plan too. */
+    @JvmStatic
+    fun byokFor(plan: String?, key: String?): String? = if (Entitlements.allows(plan, "byok")) key else null
 
     // ---- Bring your own AI ------------------------------------------------
     // When the person connected their own OpenRouter account in the app

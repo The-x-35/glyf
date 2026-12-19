@@ -33,8 +33,18 @@ final class BillingTests: XCTestCase {
         let plus = try XCTUnwrap(items.first { $0["id"] as? String == "com.arpit.glyf.plus.yearly" })
         XCTAssertEqual(plus["period"] as? String, "year")
         XCTAssertEqual(plus["name"] as? String, "Glyf Plus")
-        // Whole amounts come without cents: "$20", not "$20.00".
-        XCTAssertEqual(plus["price"] as? String, "$20")
+        // Whole amounts come without cents: "$50", not "$50.00".
+        XCTAssertEqual(plus["price"] as? String, "$50")
+        // The launch offer (19 Dec 2026): a first year at $20.
+        XCTAssertEqual(plus["introPrice"] as? String, "$20")
+        XCTAssertEqual(plus["introPeriods"] as? Int, 1)
+        XCTAssertEqual(plus["introUnit"] as? String, "year")
+        // Max monthly: $5 a month for 6 months, then $10.
+        let max = try XCTUnwrap(items.first { $0["id"] as? String == "com.arpit.glyf.max.monthly" })
+        XCTAssertEqual(max["price"] as? String, "$10")
+        XCTAssertEqual(max["introPrice"] as? String, "$5")
+        XCTAssertEqual(max["introPeriods"] as? Int, 6)
+        XCTAssertEqual(max["introUnit"] as? String, "month")
     }
 
     func testAPurchaseComesBackSignedAndIsHeldAfterwards() async throws {

@@ -93,11 +93,63 @@ void main() {
       expect(find.text(f), findsOneWidget, reason: f);
     }
     expect(find.textContaining('50 runs a week'), findsNothing);
-    // Prices and plans as they were.
-    expect(find.text('\$2'), findsOneWidget);
-    expect(find.text('\$5'), findsOneWidget);
     expect(find.text('150 runs a day'), findsOneWidget);
     expect(find.text('400 runs a day'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each card leads with its launch price, the list price struck through (19 Dec 2026)',
+      (tester) async {
+    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(onPressed: () => showPaywall(context), child: const Text('open')),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    Text text(String key) => tester.widget<Text>(find.byKey(Key(key)));
+    expect(text('paywall:plus:price:now').data, '\$2');
+    expect(text('paywall:plus:price:was').data, '\$5');
+    expect(text('paywall:plus:price:was').style?.decoration, TextDecoration.lineThrough);
+    expect(text('paywall:plus:price:line').data, 'for 6 months, then \$5');
+    expect(text('paywall:max:price:now').data, '\$5');
+    expect(text('paywall:max:price:was').data, '\$10');
+    expect(text('paywall:max:price:was').style?.decoration, TextDecoration.lineThrough);
+    expect(text('paywall:max:price:line').data, 'for 6 months, then \$10');
+    expect(find.text(' /mo'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Plus is every feature; Max lists its own (your own AI, Talk to us, early access, more AI)',
+      (tester) async {
+    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(onPressed: () => showPaywall(context, plan: 'max'), child: const Text('open')),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    for (final f in [...plusFeatures, ...maxFeatures]) {
+      expect(find.text(f), findsOneWidget, reason: f);
+    }
+    for (final f in ['Every feature', 'Everything in Plus', 'Use your own AI', 'Talk to us directly',
+      'Early access to new features', 'More AI every day']) {
+      expect(find.text(f), findsOneWidget, reason: f);
+    }
+    // Still off sale until the App Store release: nothing to buy.
+    expect(find.text('Plans open soon'), findsOneWidget);
+    expect(find.text('Get Max'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -31,6 +31,11 @@ export interface GuardDeps {
  *  of just saying no. */
 export const PLAN_REQUIRED = { ok: false, error: "Plus feature", code: "plan_required" } as const;
 
+/** The same for what only Max gets (Arpit, 19 Dec 2026: the $10 plan adds
+ *  your own AI, a direct line to the team, early access and more runs).
+ *  Same code, so a keyboard that knows plan_required opens the paywall. */
+export const MAX_REQUIRED = { ok: false, error: "Max feature", code: "plan_required", plan: "max" } as const;
+
 /** Routes for paid tools only (shared/plans/features.json: search is
  *  Search/YouTube/Maps, the trade routes are Crypto and Pay). The server
  *  checks the account's plan itself, so a keyboard changed to skip its own
@@ -129,8 +134,13 @@ export class Guard {
    *  database (a signed-out phone is free). Routes only paid plans reach ask
    *  this; the phone's own claim is never read. */
   async paid(req: FastifyRequest): Promise<boolean> {
-    const { plan } = await this.who(req, "");
-    return plan !== "free";
+    return (await this.plan(req)) !== "free";
+  }
+
+  /** The account's plan by the database; free when signed out or when the
+   *  database doesn't answer. */
+  async plan(req: FastifyRequest): Promise<Plan> {
+    return (await this.who(req, "")).plan;
   }
 
   /** What is left today, spending nothing. */

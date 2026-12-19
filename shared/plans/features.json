@@ -1,10 +1,11 @@
 {
-  "about": "Free vs paid, decided by Arpit 2026-12-13 ('move all features to paid features now'). Both keyboards (Entitlements.swift / Entitlements.kt) and the app read the same rules; KeyboardEntitlementTests and EntitlementsTest run this file. A plan of 'plus' or 'max' unlocks everything; 'free' (or unknown) unlocks only the free list. AI runs are capped by the server: free gets 10 a week.",
+  "about": "Free vs paid, decided by Arpit 2026-12-13 ('move all features to paid features now'). Both keyboards (Entitlements.swift / Entitlements.kt) and the app read the same rules; KeyboardEntitlementTests and EntitlementsTest run this file. A plan of 'plus' or 'max' unlocks everything but the max list; 'free' (or unknown) unlocks only the free list. The max list is Max's alone (Arpit 2026-12-19: Plus $5 has all features, Max $10 adds your own AI, a direct line to the team, early access to new features and more AI runs a day). AI runs are capped by the server: free gets 10 a week, Plus 150 a day, Max 400.",
   "freeRunsPerWeek": 10,
   "tools": {
     "free": ["calculator", "vault", "settings", "ask", "rewrite", "share", "clipboard"],
     "paid": ["search", "style", "translate", "calendar", "tempmail", "gifs", "dictation", "glyfs", "pay", "games", "crypto", "shorten"]
   },
+  "max": ["byok", "talkToUs", "earlyAccess"],
   "features": {
     "free": ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"],
     "paid": ["stripChips", "aiSuggestions", "boundKeys", "themes", "translateBar", "voice"]
@@ -26,6 +27,16 @@
     { "plan": "plus", "id": "pay", "allowed": true },
     { "plan": "max", "id": "stripChips", "allowed": true },
     { "plan": "plus", "id": "somethingNew", "allowed": true },
-    { "plan": "free", "id": "somethingNew", "allowed": false }
+    { "plan": "free", "id": "somethingNew", "allowed": false },
+    { "plan": "max", "id": "byok", "allowed": true },
+    { "plan": "plus", "id": "byok", "allowed": false },
+    { "plan": "free", "id": "byok", "allowed": false },
+    { "plan": null, "id": "byok", "allowed": false },
+    { "plan": "max", "id": "talkToUs", "allowed": true },
+    { "plan": "plus", "id": "talkToUs", "allowed": false },
+    { "plan": "free", "id": "talkToUs", "allowed": false },
+    { "plan": "max", "id": "earlyAccess", "allowed": true },
+    { "plan": "plus", "id": "earlyAccess", "allowed": false },
+    { "plan": "max", "id": "search", "allowed": true }
   ]
 }

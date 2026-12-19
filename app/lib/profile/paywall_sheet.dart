@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/billing.dart';
 import '../core/bridge.dart';
 import '../core/glyf_api.dart';
+import '../core/plans.dart';
 import '../core/telemetry.dart';
 import '../core/theme.dart';
 import '../wallet/crypto_pay.dart';
@@ -13,10 +14,13 @@ import '../wallet/crypto_pay.dart';
 /// the iPhone; Glyf's own Terms everywhere else.
 const _appleEulaURL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
-/// §6.16 — two plans over free, in whole dollars. Plus $2 a month or $20 a
-/// year: 150 runs a day · Max $5 a month or $50 a year: 400 a day (yearly
-/// is two months free). Prices stay as they are (Arpit, 2026-12-13: "we
-/// will think pricing later").
+/// §6.16 — two plans over free, in whole dollars (Arpit, 19 Dec 2026). Plus
+/// $5 a month or $50 a year: every feature, 150 runs a day · Max $10 a month
+/// or $100 a year: Plus, more AI every day (400 runs), your own AI, Talk to
+/// us and early access to new features. A year is ten months' price. New
+/// subscribers start on a launch price, the App Store's introductory offer:
+/// $2 / $5 a month for 6 months, or a first year at $20 / $50. Each card
+/// shows the launch price with the list price struck through ([shownPrice]).
 ///
 /// Free since 2026-12-13 ("move all features to paid features now ... we
 /// need to be out with paid features asap on store"): typing (autocorrect,
@@ -35,7 +39,8 @@ const _appleEulaURL = 'https://www.apple.com/legal/internet-services/itunes/dev/
 /// read-only.
 ///
 /// True when a plan was bought: the account has it now.
-Future<bool> showPaywall(BuildContext context, {String? reason}) async {
+/// [plan] picks the card that starts selected ('max' from a Max lock).
+Future<bool> showPaywall(BuildContext context, {String? reason, String? plan}) async {
   Telemetry.log('paywall_shown', {'reason': reason ?? 'profile', 'onSale': Billing.available});
   final bought = await showModalBottomSheet<bool>(
     context: context,
@@ -44,10 +49,62 @@ Future<bool> showPaywall(BuildContext context, {String? reason}) async {
     shape: const RoundedRectangleBorder(
         borderRadius:
             BorderRadius.vertical(top: Radius.circular(Glass.radiusSheet))),
-    builder: (ctx) => _PaywallSheet(reason: reason),
+    builder: (ctx) => _PaywallSheet(reason: reason, plan: plan),
   );
   return bought == true;
 }
+
+/// A plan card's price: what is paid now, the list price struck through
+/// while a launch offer is on, and the line under it.
+typedef ShownPrice = ({String now, String? was, String line});
+
+/// "for 6 months", "first year".
+String introStretch(int periods, String unit) =>
+    periods <= 1 ? 'first $unit' : 'for $periods ${unit}s';
+
+/// The App Store's prices when it has answered ([product]; its launch offer
+/// only when this Apple ID gets one), else the US launch prices
+/// ([PlanPrice]): "$2", struck "$5", "for 6 months, then $5".
+ShownPrice shownPrice(String plan, {required bool yearly, StoreProduct? product, StoreProduct? yearlyProduct}) {
+  if (product != null) {
+    final intro = product.introPrice;
+    if (intro != null) {
+      final stretch = introStretch(product.introPeriods, product.introUnit);
+      return (now: intro, was: product.price, line: '$stretch, then ${product.price}');
+    }
+    return (
+      now: product.price,
+      was: null,
+      line: yearly || yearlyProduct == null ? '2 months free' : 'or ${yearlyProduct.price} a year',
+    );
+  }
+  final p = PlanPrice.of(plan);
+  return yearly
+      ? (now: '\$${p.launchYear}', was: '\$${p.year}', line: 'first year, then \$${p.year}')
+      : (
+          now: '\$${p.launchMonth}',
+          was: '\$${p.month}',
+          line: '${introStretch(Plans.launchMonths, 'month')}, then \$${p.month}',
+        );
+}
+
+/// What each plan's card lists. Plus is every feature; Max is Plus and its
+/// own (shared/plans/features.json "max", PAID_PER_DAY in limits.ts).
+const plusFeatures = [
+  'Every feature',
+  '150 runs a day',
+  '300 suggestions a day',
+  '400 translations a day',
+];
+
+const maxFeatures = [
+  'Everything in Plus',
+  'More AI every day',
+  '400 runs a day',
+  'Use your own AI',
+  'Talk to us directly',
+  'Early access to new features',
+];
 
 /// What free keeps (2026-12-13).
 const freeFeatures = [
@@ -101,15 +158,16 @@ Future<bool?> showPaywallOnce(BuildContext context, {String? reason}) async {
 }
 
 class _PaywallSheet extends StatefulWidget {
-  const _PaywallSheet({this.reason});
+  const _PaywallSheet({this.reason, this.plan});
   final String? reason;
+  final String? plan;
 
   @override
   State<_PaywallSheet> createState() => _PaywallSheetState();
 }
 
 class _PaywallSheetState extends State<_PaywallSheet> {
-  String _selected = 'plus';
+  late String _selected = widget.plan == 'max' ? 'max' : 'plus';
   bool _yearly = false;
   Map<String, StoreProduct> _store = const {};
   /// The App Store has answered (there is nothing to ask on Android).
@@ -150,16 +208,12 @@ class _PaywallSheetState extends State<_PaywallSheet> {
     }
   }
 
-  /// The App Store's own price, in the person's currency; the US price
-  /// until the store has answered.
-  String _price(String plan, {required bool yearly}) =>
-      _store[Billing.productFor(plan, yearly: yearly)]?.price ??
-      switch ((plan, yearly)) {
-        ('plus', false) => '\$2',
-        ('plus', true) => '\$20',
-        ('max', false) => '\$5',
-        _ => '\$50',
-      };
+  /// The App Store's own price, in the person's currency; the US launch
+  /// price until the store has answered.
+  ShownPrice _price(String plan, {required bool yearly}) => shownPrice(plan,
+      yearly: yearly,
+      product: _store[Billing.productFor(plan, yearly: yearly)],
+      yearlyProduct: _store[Billing.productFor(plan, yearly: true)]);
 
   Future<void> _buy() async {
     final id = Billing.productFor(_selected, yearly: _yearly);
@@ -282,17 +336,7 @@ class _PaywallSheetState extends State<_PaywallSheet> {
           IntrinsicHeight(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
-              child: _planCard(
-                id: 'plus',
-                name: 'Plus',
-                // Free has none of either since 2026-12-13, so the counts,
-                // not "3x" of nothing (PAID_PER_DAY in limits.ts).
-                features: const [
-                  '150 runs a day',
-                  '300 suggestions a day',
-                  '400 translations a day',
-                ],
-              ),
+              child: _planCard(id: 'plus', name: 'Plus', features: plusFeatures),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -300,12 +344,7 @@ class _PaywallSheetState extends State<_PaywallSheet> {
                 id: 'max',
                 name: 'Max',
                 badge: _selectable ? 'Best' : null,
-                features: const [
-                  '400 runs a day',
-                  '600 suggestions a day',
-                  '1,000 translations a day',
-                  'Early features',
-                ],
+                features: maxFeatures,
               ),
             ),
           ])),
@@ -479,6 +518,41 @@ class _PaywallSheetState extends State<_PaywallSheet> {
     );
   }
 
+  /// The launch price big, the list price struck through before it, and
+  /// the line under: "~~$5~~ $2 /mo · for 6 months, then $5".
+  Widget _priceRow(ShownPrice price, {required String key}) {
+    return Semantics(
+      identifier: key,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            if (price.was != null) ...[
+              Text(price.was!,
+                  key: Key('$key:was'),
+                  style: const TextStyle(
+                      color: Glass.inkSoft,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: Glass.inkSoft)),
+              const SizedBox(width: 5),
+            ],
+            Text(price.now,
+                key: Key('$key:now'),
+                maxLines: 1,
+                style: const TextStyle(color: Glass.ink, fontSize: 22, fontWeight: FontWeight.w800)),
+            Text(_yearly ? ' /yr' : ' /mo', style: const TextStyle(color: Glass.inkSoft, fontSize: 12)),
+          ]),
+        ),
+        Text(price.line,
+            key: Key('$key:line'),
+            style: const TextStyle(color: Glass.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+      ]),
+    );
+  }
+
   Widget _planCard({
     required String id,
     required String name,
@@ -523,23 +597,7 @@ class _PaywallSheetState extends State<_PaywallSheet> {
               ),
           ]),
           const SizedBox(height: 2),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Flexible(
-              child: Text(_price(id, yearly: _yearly),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Glass.ink,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800)),
-            ),
-            Text(_yearly ? ' /yr' : ' /mo',
-                style: const TextStyle(color: Glass.inkSoft, fontSize: 12)),
-          ]),
-          Text(
-              _yearly ? '2 months free' : 'or ${_price(id, yearly: true)} a year',
-              style: const TextStyle(
-                  color: Glass.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+          _priceRow(_price(id, yearly: _yearly), key: 'paywall:$id:price'),
           const SizedBox(height: 10),
           for (final f in features)
             Padding(
@@ -571,4 +629,20 @@ class _PaywallSheetState extends State<_PaywallSheet> {
       child: Opacity(opacity: 0.5, child: card),
     );
   }
+}
+
+/// "Max" in Glyf purple, on what only Max opens (your own AI, Talk to us).
+class MaxChip extends StatelessWidget {
+  const MaxChip({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: Glass.accent.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Text('Max',
+            style: TextStyle(color: Glass.accent, fontSize: 10.5, fontWeight: FontWeight.w800)),
+      );
 }

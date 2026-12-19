@@ -32,6 +32,15 @@ final class EntitlementsTests: XCTestCase {
             XCTAssertFalse(Entitlements.allows(plan: "free", id), id)
             XCTAssertTrue(Entitlements.allows(plan: "plus", id), id)
         }
+        // Max's own list (19 Dec 2026): your own AI, Talk to us, early access.
+        let max = try XCTUnwrap(f["max"] as? [String])
+        XCTAssertEqual(Entitlements.maxOnly, Set(max))
+        for id in max {
+            XCTAssertTrue(Entitlements.allows(plan: "max", id), id)
+            XCTAssertFalse(Entitlements.allows(plan: "plus", id), id)
+            XCTAssertFalse(Entitlements.allows(plan: "free", id), id)
+            XCTAssertFalse(Entitlements.allows(plan: nil, id), id)
+        }
     }
 
     /// A held key on free: a key bound to the Vault opens it; the Calendar,

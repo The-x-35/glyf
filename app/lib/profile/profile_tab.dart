@@ -24,6 +24,7 @@ import '../wallet/wallet_screen.dart';
 import '../vault/vault_screen.dart';
 import '../vocab/vocabulary_screen.dart';
 import 'ai_provider_screen.dart';
+import 'talk_screen.dart';
 import 'brand_marks.dart' show GoogleG;
 import 'code_screen.dart';
 import 'delete_account_sheet.dart';
@@ -410,8 +411,28 @@ class _ProfileTabState extends State<ProfileTab> with WidgetsBindingObserver {
           _navCard(
             icon: Icons.auto_awesome_outlined,
             title: 'AI provider',
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AiProviderScreen())),
+            // Your own AI is Max's (19 Dec 2026).
+            trailingText: _plan == 'max' ? null : 'Max',
+            onTap: () async {
+              await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AiProviderScreen()));
+              _refresh();
+            },
+          ),
+          // Max's direct line to the team (19 Dec 2026).
+          Semantics(
+            identifier: 'profile:talk',
+            button: true,
+            child: _navCard(
+              icon: Icons.forum_outlined,
+              title: 'Talk to us',
+              trailingText: _plan == 'max' ? null : 'Max',
+              onTap: () async {
+                await Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const TalkScreen()));
+                _refresh();
+              },
+            ),
           ),
           ValueListenableBuilder<bool>(
             valueListenable: WalletFlow.enabled,

@@ -11,10 +11,14 @@ enum Entitlements {
     /// Clipboard free too, for this TestFlight (Arpit, 16 Dec 2026).
     static let freeTools: Set<String> = ["calculator", "vault", "settings", "ask", "rewrite", "share", "clipboard"]
     static let freeFeatures: Set<String> = ["typing", "autocorrect", "prediction", "glide", "emoji", "cashtags"]
+    /// Max's alone (Arpit, 19 Dec 2026: Plus $5 has every feature, Max $10
+    /// adds your own AI, Talk to us and early access): features.json "max".
+    static let maxOnly: Set<String> = ["byok", "talkToUs", "earlyAccess"]
 
     /// Whether `plan` may use the tool or feature `id`. Anything not named
-    /// free (a tool added later included) is paid.
+    /// free (a tool added later included) is paid; the max list is Max's.
     static func allows(plan: String?, _ id: String) -> Bool {
+        if maxOnly.contains(id) { return plan == "max" }
         if plan == "plus" || plan == "max" { return true }
         return freeTools.contains(id) || freeFeatures.contains(id)
     }

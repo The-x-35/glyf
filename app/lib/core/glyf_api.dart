@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'auth.dart';
 import 'bridge.dart';
+import 'plans.dart';
 
 /// The privacy policy, on the website (App Store 5.1.1 wants it in the app too).
 const privacyPolicyURL = 'https://www.tryglyf.com/privacy';
@@ -114,8 +115,17 @@ abstract final class GlyfApi {
     final token = Auth.bearer;
     if (token != null) req.headers.set('Authorization', 'Bearer $token');
     if (privateAI != null) req.headers.set('X-Glyf-AI', privateAI!);
-    if (openRouterKey != null) req.headers.set('X-Glyf-OpenRouter-Key', openRouterKey!);
+    final own = ownAIKeyFor(plan, openRouterKey);
+    if (own != null) req.headers.set('X-Glyf-OpenRouter-Key', own);
   }
+
+  /// The plan the server last named (meterStatus), 'free' until it has.
+  /// Only decides what the app sends; the server checks the plan itself.
+  static String plan = 'free';
+
+  /// Your own AI goes out on Max only (19 Dec 2026); the server drops it
+  /// below Max too.
+  static String? ownAIKeyFor(String? plan, String? key) => Plans.allows(plan, 'byok') ? key : null;
 
   /// The person's own OpenRouter key (Profile › AI provider,
   /// lib/profile/openrouter_connect.dart): while set, the server answers
@@ -135,6 +145,8 @@ abstract final class GlyfApi {
     final own = await GlyfBridge.walletSecretLoad(byokSecretName);
     openRouterKey = own != null && RegExp(r'^sk-or-[A-Za-z0-9._-]{8,256}$').hasMatch(own) ? own : null;
     final s = await GlyfBridge.sharedSettings();
+    // The last plan the server named, until the meter answers again.
+    if (s['plan'] is String) plan = s['plan'] as String;
     privateAI = s['privateAI'] == 'near' ? 'near' : null;
     // The ETHGlobal build's 0G switch kept a bool here: gone, so neither
     // side asks for 0G.
@@ -367,6 +379,18 @@ abstract final class GlyfApi {
 
   static Future<int?> meterRemaining() async => (await meterStatus())?.remaining;
 
+  /// Talk to us: a Max member's message straight to the team (POST
+  /// /feedback, stored with their account). Throws GlyfApiException with
+  /// the server's words otherwise ("Max feature" below Max).
+  static Future<void> talkToUs(String text, {String? appVersion}) async {
+    await _postJson('/feedback', {
+      'text': text,
+      'deviceId': await _deviceId(),
+      'platform': Platform.isIOS ? 'ios' : 'android',
+      'appVersion': ?appVersion,
+    });
+  }
+
   /// What the server is enforcing: runs left today, on which plan, out of
   /// how many. The plan card shows this, never the phone's own claim.
   ///
@@ -379,8 +403,8 @@ abstract final class GlyfApi {
       final remaining = obj['remaining'] as int?;
       if (remaining == null) return null;
       final ticket = obj['ticket'];
+      plan = (obj['plan'] as String?) ?? 'free';
       if (ticket is String) {
-        final plan = (obj['plan'] as String?) ?? 'free';
         await GlyfBridge.updateSharedSettings((s) => s
           ..['planTicket'] = ticket
           ..['plan'] = plan

@@ -78,6 +78,7 @@ This brings money and a first core of daily users who type tickers and addresses
 - The website's 8 iMessage chat scripts (WEBSITE.md 3.6) are ready-made video scripts.
 - Shareable surfaces exist: the public places page (`/p/:id`), booking links, the Skills hub with publishing, and gift codes (6-character, single use).
 - The four subscriptions are created in App Store Connect and Ready to Submit (Plus $2/$20, Max $5/$50, 175 storefronts). The Small Business Program means Apple takes 15%.
+- **19 Dec 2026, Arpit's prices:** Plus $5/$50, Max $10/$100, with a launch price as the introductory offer (6 months at $2 / $5 a month, or a first year at $20 / $50). Max adds your own AI, Talk to us, early access and more AI a day (APPS.md 5.21).
 - The AI cost per user is known and capped in code: worst case $0.10 a month on Free, $0.48 on Plus and $1.20 on Max; a typical active user costs about $0.03 a month (BACKEND.md 5.9).
 
 **What's missing for growth:**

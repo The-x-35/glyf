@@ -28,6 +28,10 @@ object Entitlements {
     val PAID_FEATURES = listOf("stripChips", "aiSuggestions", "boundKeys", "themes",
         "translateBar", "voice")
 
+    /** Max's alone (features.json "max"; Arpit, 19 Dec 2026: Plus $5 has
+     *  every feature, Max $10 adds your own AI, Talk to us and early access). */
+    val MAX_ONLY = listOf("byok", "talkToUs", "earlyAccess")
+
     /** AI runs a week on the free plan (the server enforces it). */
     const val FREE_RUNS_PER_WEEK = 10
 
@@ -37,8 +41,9 @@ object Entitlements {
     fun isPaid(plan: String?): Boolean = plan == "plus" || plan == "max"
 
     /** Whether [plan] ("free", "plus", "max", or nothing yet) may use [id],
-     *  a tool id (ToolIcon.TOOLS) or a feature id. */
-    fun allows(plan: String?, id: String): Boolean = isPaid(plan) || id in free
+     *  a tool id (ToolIcon.TOOLS) or a feature id. The max list is Max's. */
+    fun allows(plan: String?, id: String): Boolean =
+        if (id in MAX_ONLY) plan == "max" else isPaid(plan) || id in free
 
     // MARK: the paywall's words (PaywallPanelView)
 

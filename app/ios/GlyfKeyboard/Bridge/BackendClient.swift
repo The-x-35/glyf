@@ -785,8 +785,8 @@ extension URLRequest {
         }
         // Private AI on NEAR AI Cloud, when the app's switch is on.
         if let ai = SettingsStore.current.privateAIHeader { setValue(ai, forHTTPHeaderField: "X-Glyf-AI") }
-        // The person's own OpenRouter account, when connected (Bridge/BYOK.swift).
-        if let own = BYOK.current() { setValue(own.value, forHTTPHeaderField: own.name) }
+        // The person's own AI, when connected and on Max (Bridge/BYOK.swift).
+        if let own = BYOK.headerForCall() { setValue(own.value, forHTTPHeaderField: own.name) }
     }
 }
 

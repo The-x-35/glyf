@@ -57,4 +57,11 @@ class BYOKTest {
         assertEquals(gemini, BackendClient.byokKeyIn(dirWith("""{"provider":"gemini","key":"$gemini"}""")))
         assertNull(BackendClient.byokKeyIn(dirWith("""{"provider":"openai","key":"$anthropic"}""")))
     }
+
+    /** Max only (19 Dec 2026): the key goes out on Max and on no other plan. */
+    @Test fun onlyMaxSendsTheKey() {
+        assertEquals(key, BackendClient.byokFor("max", key))
+        for (plan in listOf("plus", "free", null, "Max")) assertNull(plan, BackendClient.byokFor(plan, key))
+        assertNull(BackendClient.byokFor("max", null))
+    }
 }

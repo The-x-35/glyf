@@ -7,6 +7,9 @@ import Foundation
 /// server carries the key as X-Glyf-OpenRouter-Key, so the server answers
 /// that phone's AI on their account (server lib/byok.ts). Android's twin is
 /// BackendClient.byokKey.
+///
+/// Max only (19 Dec 2026): the key goes out only while the server's plan
+/// (ServerPlan) is Max; the server drops it for any other plan too.
 enum BYOK {
     static let header = "X-Glyf-OpenRouter-Key"
     static let fileName = "byok.json"
@@ -43,6 +46,17 @@ enum BYOK {
         guard let dir else { return nil }
         let data = try? Data(contentsOf: dir.appendingPathComponent(fileName))
         return key(fromJSON: data).map { (header, $0) }
+    }
+
+    /// The header for this plan: the key only on Max, nothing otherwise.
+    static func header(plan: String?, key: (name: String, value: String)?) -> (name: String, value: String)? {
+        Entitlements.allows(plan: plan, "byok") ? key : nil
+    }
+
+    /// What every call carries: the App Group's key, on Max.
+    static func headerForCall() -> (name: String, value: String)? {
+        guard let own = current() else { return nil }
+        return header(plan: ServerPlan.current(deviceId: SettingsStore.current.deviceId), key: own)
     }
 
     private static var cached: (stamp: Date?, value: (name: String, value: String)?)?

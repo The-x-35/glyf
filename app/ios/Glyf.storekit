@@ -36,11 +36,17 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "5.00",
+          "displayPrice": "10.00",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "5B1D3E01",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "displayPrice": "5.00",
+            "internalID": "5B1D3E11",
+            "numberOfPeriods": 6,
+            "paymentMode": "payAsYouGo",
+            "subscriptionPeriod": "P1M"
+          },
           "localizations": [
             {
               "description": "400 AI runs a day and the most translations",
@@ -58,11 +64,17 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "50.00",
+          "displayPrice": "100.00",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "5B1D3E02",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "displayPrice": "50.00",
+            "internalID": "5B1D3E12",
+            "numberOfPeriods": 1,
+            "paymentMode": "payAsYouGo",
+            "subscriptionPeriod": "P1Y"
+          },
           "localizations": [
             {
               "description": "400 AI runs a day and the most translations",
@@ -80,11 +92,17 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "2.00",
+          "displayPrice": "5.00",
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "5B1D3E03",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "displayPrice": "2.00",
+            "internalID": "5B1D3E13",
+            "numberOfPeriods": 6,
+            "paymentMode": "payAsYouGo",
+            "subscriptionPeriod": "P1M"
+          },
           "localizations": [
             {
               "description": "150 AI runs a day and more translations",
@@ -102,11 +120,17 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "20.00",
+          "displayPrice": "50.00",
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "5B1D3E04",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "displayPrice": "20.00",
+            "internalID": "5B1D3E14",
+            "numberOfPeriods": 1,
+            "paymentMode": "payAsYouGo",
+            "subscriptionPeriod": "P1Y"
+          },
           "localizations": [
             {
               "description": "150 AI runs a day and more translations",

@@ -165,6 +165,8 @@ class GlyfIME : InputMethodService(), GlyfKeyboardView.Listener {
         val planPrefs = getSharedPreferences("glyf_server_plan", MODE_PRIVATE)
         ServerPlan.load = { planPrefs.getString("ticket", null) }
         ServerPlan.save = { t -> planPrefs.edit().putString("ticket", t).apply() }
+        // Your own AI goes out on Max only (BackendClient.byokFor).
+        BackendClient.plan = { serverPlan() }
         // The server turns away anyone without a session; the keyboard reads
         // the app's and sends it with every call.
         com.arpit.glyf.ime.BackendClient.bearer = com.arpit.glyf.SessionStore.token(this)

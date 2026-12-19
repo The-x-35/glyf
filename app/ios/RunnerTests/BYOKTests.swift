@@ -59,4 +59,15 @@ final class BYOKTests: XCTestCase {
         XCTAssertEqual(BYOK.key(fromJSON: Data(#"{"provider":"anthropic","key":"\#(anthropic)"}"#.utf8)), anthropic)
         XCTAssertNil(BYOK.key(fromJSON: Data(#"{"provider":"openai","key":"\#(anthropic)"}"#.utf8)))
     }
+
+    /// Max only (19 Dec 2026): the key goes out on Max and on no other plan.
+    func testOnlyMaxSendsTheKey() throws {
+        try write("{\"provider\":\"openrouter\",\"key\":\"\(key)\"}")
+        let own = BYOK.header(in: dir)
+        XCTAssertEqual(BYOK.header(plan: "max", key: own)?.value, key)
+        for plan in ["plus", "free", nil, "Max"] as [String?] {
+            XCTAssertNil(BYOK.header(plan: plan, key: own), plan ?? "nil")
+        }
+        XCTAssertNil(BYOK.header(plan: "max", key: nil))
+    }
 }

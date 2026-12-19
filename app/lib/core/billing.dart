@@ -4,15 +4,47 @@ import 'bridge.dart';
 import 'glyf_api.dart';
 
 /// A plan as the App Store sells it: its own name and price, in the
-/// person's currency.
+/// person's currency, and the launch price this Apple ID would get first.
 class StoreProduct {
-  const StoreProduct({required this.id, required this.price, required this.name, required this.period});
+  const StoreProduct({
+    required this.id,
+    required this.price,
+    required this.name,
+    required this.period,
+    this.introPrice,
+    this.introPeriods = 0,
+    this.introUnit = 'month',
+  });
   final String id;
+
+  /// The list price, whole amounts without cents ("$5").
   final String price;
   final String name;
 
   /// "month" or "year".
   final String period;
+
+  /// The introductory offer's price ("$2"), or null when the store has
+  /// none or this Apple ID already had it (19 Dec 2026: Plus $2 and Max $5 a
+  /// month for 6 months, a first year at $20 / $50).
+  final String? introPrice;
+
+  /// How many [introUnit]s the offer lasts.
+  final int introPeriods;
+  final String introUnit;
+
+  static StoreProduct fromMap(Map<dynamic, dynamic> p) {
+    final unitValue = (p['introUnitValue'] as num?)?.toInt() ?? 1;
+    final intro = p['introPrice'] as String?;
+    return StoreProduct(
+        id: p['id'] as String,
+        price: p['price'] as String? ?? '',
+        name: p['name'] as String? ?? '',
+        period: p['period'] as String? ?? 'month',
+        introPrice: intro == null || intro.isEmpty ? null : intro,
+        introPeriods: ((p['introPeriods'] as num?)?.toInt() ?? 0) * unitValue,
+        introUnit: p['introUnit'] as String? ?? 'month');
+  }
 }
 
 /// What a purchase or a restore came to: the plan now on the account, or
@@ -47,14 +79,7 @@ abstract final class Billing {
   static Future<Map<String, StoreProduct>> products() async {
     if (!available) return const {};
     final list = await GlyfBridge.billingProducts(ids);
-    return {
-      for (final p in list)
-        p['id'] as String: StoreProduct(
-            id: p['id'] as String,
-            price: p['price'] as String? ?? '',
-            name: p['name'] as String? ?? '',
-            period: p['period'] as String? ?? 'month'),
-    };
+    return {for (final p in list) p['id'] as String: StoreProduct.fromMap(p)};
   }
 
   static Future<BillingOutcome> buy(String productId) async {

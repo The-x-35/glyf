@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { env, assertServerSecrets } from "./env.js";
 import { Guard, PLAN_REQUIRED, isPaidRoute } from "./lib/guard.js";
+import type { Users } from "./lib/users.js";
 import { protectRoutes } from "./lib/protect.js";
 import { buildLimiter } from "./lib/limiter-factory.js";
 import { defaultKV, type KV } from "./lib/store.js";
@@ -38,7 +39,8 @@ import { namesRoutes } from "./routes/names.js";
 import { nearRoutes } from "./routes/near.js";
 import { payRoutes } from "./routes/pay.js";
 import { privateAIHooks, privateAIRoutes } from "./lib/privateai.js";
-import { byokHooks } from "./lib/byok.js";
+import { byokActive, byokHooks, dropByokUnlessMax } from "./lib/byok.js";
+import { feedbackRoutes } from "./routes/feedback.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -49,8 +51,9 @@ declare module "fastify" {
 }
 
 /** `kv` is a parameter only so tests can watch the serverless lifecycle hooks;
- *  every caller leaves it alone and gets the store `defaultKV()` picks. */
-export function buildApp(kv: KV = defaultKV()) {
+ *  every caller leaves it alone and gets the store `defaultKV()` picks.
+ *  `opts.users` lets a test stand in for the accounts table (a plan). */
+export function buildApp(kv: KV = defaultKV(), opts: { users?: Users } = {}) {
   const app = Fastify({
     logger: { level: "info" },
     disableRequestLogging: true,
@@ -68,7 +71,7 @@ export function buildApp(kv: KV = defaultKV()) {
     return reply.code(status).send({ ok: false, statusCode: status, error: "Internal Server Error" });
   });
   const limits = buildLimiter();
-  const guard = new Guard({ limits, freePerDay: env.freeRunsPerDay,
+  const guard = new Guard({ limits, users: opts.users, freePerDay: env.freeRunsPerDay,
     freeSuggestionsPerDay: env.freeSuggestionsPerDay,
     freeTranslationsPerDay: env.freeTranslationsPerDay });
   // The lock goes on before any route is registered, so nothing added later
@@ -81,6 +84,11 @@ export function buildApp(kv: KV = defaultKV()) {
   });
   privateAIHooks(app, kv);
   byokHooks(app);
+  // Your own AI is Max's (19 Dec 2026): below Max the key is dropped and
+  // Glyf's AI answers, counted as usual. Only requests that carry one ask.
+  app.addHook("preHandler", async req => {
+    if (byokActive()) dropByokUnlessMax(await guard.plan(req));
+  });
   const library = new GlyfLibrary(kv);
   app.decorate("glyfKV", kv);
 
@@ -133,6 +141,7 @@ export function buildApp(kv: KV = defaultKV()) {
   marketRoutes(app);
   cryptoPayRoutes(app);
   reportRoutes(app);
+  feedbackRoutes(app, { guard, limits });
   evmRoutes(app);
   flashRoutes(app);
   uniswapRoutes(app);
